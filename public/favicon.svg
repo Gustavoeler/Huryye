@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="cmShield" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="55%" stop-color="#065F46" />
+      <stop offset="100%" stop-color="#022C22" />
+    </linearGradient>
+    <linearGradient id="cmGold" x1="20" y1="14" x2="44" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="50%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#B45309" />
+    </linearGradient>
+  </defs>
+  <path d="M32 4L54 12V30C54 44.5 44.2 55.2 32 60C19.8 55.2 10 44.5 10 30V12L32 4Z" fill="url(#cmShield)" stroke="#FBBF24" stroke-width="2.5" />
+  <path d="M22 18H42V25C42 30.8 37.5 35.5 32 35.5C26.5 35.5 22 30.8 22 25V18Z" fill="url(#cmGold)" />
+  <path d="M22 20H17C17 24.5 19.2 27.5 22.5 28" stroke="#FDE047" stroke-width="2.4" stroke-linecap="round" />
+  <path d="M42 20H47C47 24.5 44.8 27.5 41.5 28" stroke="#FDE047" stroke-width="2.4" stroke-linecap="round" />
+  <rect x="29.5" y="35.5" width="5" height="7" fill="url(#cmGold)" />
+  <rect x="24" y="42.5" width="16" height="4.5" rx="2" fill="url(#cmGold)" />
+</svg>
