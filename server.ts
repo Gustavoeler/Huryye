@@ -22,8 +22,24 @@ const audioAi = new GoogleGenAI({
     headers: {
       'User-Agent': 'aistudio-build',
     },
+    retryOptions: {
+      attempts: 1,
+    },
   },
 });
+
+let ttsCooldownUntilMs = 0;
+
+function isRateLimitError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes('429') || msg.toLowerCase().includes('rate limit') || msg.toLowerCase().includes('quota');
+}
+
+function recordRateLimitCooldown(err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  const isDaily = /per day|daily/i.test(msg);
+  ttsCooldownUntilMs = Date.now() + (isDaily ? 5 * 60 * 1000 : 60 * 1000);
+}
 
 const DISK_CACHE_DIR = path.join(os.tmpdir(), 'copamanager-tts-v7');
 fs.mkdirSync(DISK_CACHE_DIR, { recursive: true });
@@ -64,7 +80,7 @@ async function synthesizeCalmMaleNarration(text: string): Promise<Buffer> {
           ],
         },
         store: false,
-      });
+      }, { maxRetries: 0 });
 
       const audio = interaction.output_audio;
       if (!audio?.data) {
@@ -74,6 +90,10 @@ async function synthesizeCalmMaleNarration(text: string): Promise<Buffer> {
       return Buffer.from(audio.data, 'base64');
     } catch (err) {
       lastErr = err;
+      if (isRateLimitError(err)) {
+        recordRateLimitCooldown(err);
+        break;
+      }
       if (attempt === 0) {
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
@@ -116,7 +136,7 @@ async function synthesizeDrawAnnouncerVoice(text: string): Promise<Buffer> {
           ],
         },
         store: false,
-      });
+      }, { maxRetries: 0 });
 
       const audio = interaction.output_audio;
       if (!audio?.data) {
@@ -126,6 +146,10 @@ async function synthesizeDrawAnnouncerVoice(text: string): Promise<Buffer> {
       return Buffer.from(audio.data, 'base64');
     } catch (err) {
       lastErr = err;
+      if (isRateLimitError(err)) {
+        recordRateLimitCooldown(err);
+        break;
+      }
       if (attempt === 0) {
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
@@ -199,16 +223,15 @@ async function startServer() {
 
   app.post('/api/draw-tts', async (req: Request, res: Response) => {
     const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    const clipId = typeof req.body?.clipId === 'string' ? req.body.clipId.trim() : 'DRAW';
 
-    if (!rawText || rawText.length > 900) {
+    if (!rawText || rawText.length > 1800) {
       res.status(400).json({ error: 'Texto de sorteio inválido.' });
       return;
     }
 
     const cacheKey = crypto
       .createHash('sha256')
-      .update(`draw-charon-v1:${clipId}:${rawText}`)
+      .update(`draw-charon-full-v2:${rawText}`)
       .digest('hex');
 
     const cached = ttsCache.get(cacheKey);
@@ -231,6 +254,11 @@ async function startServer() {
       // Cache miss on disk
     }
 
+    if (Date.now() < ttsCooldownUntilMs) {
+      res.status(429).json({ error: 'TTS rate limit cooldown active.' });
+      return;
+    }
+
     try {
       let pending = inFlightRequests.get(cacheKey);
       if (!pending) {
@@ -251,7 +279,9 @@ async function startServer() {
       const message =
         err instanceof Error ? err.message : 'Não foi possível gerar a locução do sorteio agora.';
       console.error('[draw-tts]', message);
-      res.status(500).json({ error: message });
+      const statusCode =
+        message.includes('429') || message.toLowerCase().includes('rate limit') ? 429 : 500;
+      res.status(statusCode).json({ error: message });
     }
   });
 

@@ -1,18 +1,38 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { User } from 'firebase/auth';
 import {
   ArrowLeft,
+  Bug,
+  Check,
   CheckCircle2,
+  Copy,
   Crown,
+  ExternalLink,
   FileText,
+  Phone,
   Plus,
+  RefreshCw,
+  Search,
   Shield,
+  Trash2,
   Users,
 } from 'lucide-react';
+import {
+  buildWhatsAppDirectUrl,
+  deleteFeedbackReport,
+  fetchFeedbackReports,
+  fetchPlayerContacts,
+  updateFeedbackReportStatus,
+} from '../lib/firebase';
 import {
   AdminSettings,
   ClubIdentity,
   CycleReport,
+  FeedbackCategory,
+  FeedbackReportDoc,
+  FeedbackStatus,
   MarketRule,
+  PlayerContactDoc,
   Room,
   RoomFormat,
   ScheduleMode,
@@ -322,6 +342,7 @@ export const RoomsView: React.FC<RoomsViewProps> = ({
 };
 
 interface AdminOwnerViewProps {
+  authUser: User | null;
   rooms: Room[];
   adminSettings: AdminSettings;
   libertadores: import('../types/game').LibertadoresState;
@@ -332,7 +353,43 @@ interface AdminOwnerViewProps {
   onBack: () => void;
 }
 
+const ADMIN_FB_CAT_LABEL: Record<FeedbackCategory, string> = {
+  BUG: 'Bug',
+  PROBLEMA: 'Problema',
+  FEEDBACK: 'Feedback',
+  SUGESTAO: 'Sugestão',
+};
+
+const ADMIN_FB_STATUS_STYLE: Record<FeedbackStatus, { label: string; cls: string }> = {
+  ABERTO: { label: 'Aberto', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  EM_ANALISE: { label: 'Em análise', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
+  RESOLVIDO: { label: 'Resolvido', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+};
+
+function formatTimestampShort(val: unknown): string {
+  if (!val) return '-';
+  try {
+    if (
+      typeof val === 'object' &&
+      val !== null &&
+      'toDate' in val &&
+      typeof (val as { toDate: () => Date }).toDate === 'function'
+    ) {
+      return (val as { toDate: () => Date }).toDate().toLocaleString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+  } catch {
+    // ignore
+  }
+  return '-';
+}
+
 export const AdminOwnerView: React.FC<AdminOwnerViewProps> = ({
+  authUser,
   rooms,
   adminSettings,
   libertadores,
@@ -342,17 +399,73 @@ export const AdminOwnerView: React.FC<AdminOwnerViewProps> = ({
   onResetCycle,
   onBack,
 }) => {
+  const [adminTab, setAdminTab] = useState<'CONFIG' | 'CONTATOS' | 'FEEDBACK'>('CONFIG');
   const [targetRoomId, setTargetRoomId] = useState(rooms[0]?.id || '');
   const [userCodeInput, setUserCodeInput] = useState('CM-1001-BR');
   const [msg, setMsg] = useState<string | null>(null);
   const [savingRemote, setSavingRemote] = useState(false);
   const [report, setReport] = useState<CycleReport | null>(null);
 
+  // Contacts state
+  const [contacts, setContacts] = useState<PlayerContactDoc[]>([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [contactSearch, setContactSearch] = useState('');
+  const [copiedUid, setCopiedUid] = useState<string | null>(null);
+
+  // Feedback state
+  const [feedbacks, setFeedbacks] = useState<FeedbackReportDoc[]>([]);
+  const [loadingFeedbacks, setLoadingFeedbacks] = useState(false);
+  const [fbCategoryFilter, setFbCategoryFilter] = useState<'ALL' | FeedbackCategory>('ALL');
+  const [fbStatusFilter, setFbStatusFilter] = useState<'ALL' | FeedbackStatus>('ALL');
+  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+  const [busyReportId, setBusyReportId] = useState<string | null>(null);
+
   useEffect(() => {
     if (rooms.length > 0 && !rooms.some((r) => r.id === targetRoomId)) {
       setTargetRoomId(rooms[0].id);
     }
   }, [rooms, targetRoomId]);
+
+  const loadContacts = useCallback(async () => {
+    if (!authUser) return;
+    setLoadingContacts(true);
+    try {
+      const list = await fetchPlayerContacts();
+      setContacts(list);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Erro ao carregar números.');
+    } finally {
+      setLoadingContacts(false);
+    }
+  }, [authUser]);
+
+  const loadFeedbacks = useCallback(async () => {
+    if (!authUser) return;
+    setLoadingFeedbacks(true);
+    try {
+      const list = await fetchFeedbackReports(authUser, true);
+      setFeedbacks(list);
+      setDraftNotes((prev) => {
+        const next = { ...prev };
+        list.forEach((f) => {
+          if (next[f.reportId] === undefined) {
+            next[f.reportId] = f.adminNote || '';
+          }
+        });
+        return next;
+      });
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Erro ao carregar feedbacks.');
+    } finally {
+      setLoadingFeedbacks(false);
+    }
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    void loadContacts();
+    void loadFeedbacks();
+  }, [authUser, loadContacts, loadFeedbacks]);
 
   const handleAssignUser = () => {
     const dirMatch = adminSettings.registeredPlayersDirectory.find(
@@ -380,12 +493,72 @@ export const AdminOwnerView: React.FC<AdminOwnerViewProps> = ({
     }
   };
 
+  const handleCopyPhone = (uid: string, phone: string) => {
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(phone);
+      setCopiedUid(uid);
+      window.setTimeout(() => setCopiedUid((cur) => (cur === uid ? null : cur)), 1600);
+    }
+  };
+
+  const handleUpdateReport = async (reportId: string, status: FeedbackStatus) => {
+    setBusyReportId(reportId);
+    try {
+      const note = draftNotes[reportId] ?? '';
+      await updateFeedbackReportStatus(reportId, status, note);
+      setFeedbacks((prev) =>
+        prev.map((f) =>
+          f.reportId === reportId ? { ...f, status, adminNote: note } : f
+        )
+      );
+      setMsg('Status do relato atualizado!');
+      setTimeout(() => setMsg(null), 2200);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Erro ao atualizar relato.');
+    } finally {
+      setBusyReportId(null);
+    }
+  };
+
+  const handleDeleteReport = async (reportId: string) => {
+    setBusyReportId(reportId);
+    try {
+      await deleteFeedbackReport(reportId);
+      setFeedbacks((prev) => prev.filter((f) => f.reportId !== reportId));
+      setMsg('Relato excluído.');
+      setTimeout(() => setMsg(null), 2200);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Erro ao excluir relato.');
+    } finally {
+      setBusyReportId(null);
+    }
+  };
+
+  const filteredContacts = contacts.filter((c) => {
+    const q = contactSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.displayName.toLowerCase().includes(q) ||
+      c.phone.toLowerCase().includes(q) ||
+      c.userCode.toLowerCase().includes(q) ||
+      c.email.toLowerCase().includes(q) ||
+      c.favoriteClubName.toLowerCase().includes(q)
+    );
+  });
+
+  const openFeedbackCount = feedbacks.filter((f) => f.status === 'ABERTO').length;
+  const filteredFeedbacks = feedbacks.filter((f) => {
+    if (fbCategoryFilter !== 'ALL' && f.category !== fbCategoryFilter) return false;
+    if (fbStatusFilter !== 'ALL' && f.status !== fbStatusFilter) return false;
+    return true;
+  });
+
   return (
     <div className="space-y-5 pb-8">
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-xs font-semibold text-amber-700">
-            Prêmios, WhatsApp & Elencos
+            Prêmios, Números &amp; Bugs/Feedback
           </p>
           <h2 className="text-2xl font-extrabold text-slate-900 inline-flex items-center gap-2">
             <Crown className="w-6 h-6 text-amber-500" />
@@ -395,10 +568,62 @@ export const AdminOwnerView: React.FC<AdminOwnerViewProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 min-h-[40px]"
         >
           <ArrowLeft className="w-4 h-4" />
           Voltar
+        </button>
+      </div>
+
+      {/* Admin Segmented Tabs */}
+      <div className="flex flex-wrap items-center gap-2 bg-slate-100 p-1.5 rounded-2xl w-fit">
+        <button
+          type="button"
+          onClick={() => setAdminTab('CONFIG')}
+          className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            adminTab === 'CONFIG'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Shield className="w-3.5 h-3.5" />
+          Configurações
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setAdminTab('CONTATOS');
+            void loadContacts();
+          }}
+          className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            adminTab === 'CONTATOS'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Phone className="w-3.5 h-3.5" />
+          Números / Contatos
+          <span className="font-mono text-[11px] opacity-80 tabular-nums">
+            ({contacts.length})
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setAdminTab('FEEDBACK');
+            void loadFeedbacks();
+          }}
+          className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            adminTab === 'FEEDBACK'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Bug className="w-3.5 h-3.5" />
+          Bugs &amp; Feedback
+          <span className="font-mono text-[11px] opacity-80 tabular-nums">
+            ({openFeedbackCount > 0 ? `${openFeedbackCount} abertos` : feedbacks.length})
+          </span>
         </button>
       </div>
 
@@ -408,6 +633,313 @@ export const AdminOwnerView: React.FC<AdminOwnerViewProps> = ({
         </div>
       )}
 
+      {adminTab === 'CONTATOS' && (
+        <section className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900 inline-flex items-center gap-2">
+                <Phone className="w-4 h-4 text-emerald-700" />
+                Números Salvos dos Jogadores
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Visível exclusivamente para administradores verificados.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadContacts()}
+              disabled={loadingContacts}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingContacts ? 'animate-spin' : ''}`} />
+              Atualizar
+            </button>
+          </div>
+
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={contactSearch}
+              onChange={(e) => setContactSearch(e.target.value)}
+              placeholder="Buscar por nome, número, código, e-mail ou clube..."
+              className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-xl border border-slate-200 text-sm focus:border-emerald-600 outline-none"
+            />
+          </div>
+
+          {loadingContacts && contacts.length === 0 ? (
+            <p className="text-xs text-slate-500 py-8 text-center">
+              Carregando contatos salvos...
+            </p>
+          ) : filteredContacts.length === 0 ? (
+            <div className="py-10 text-center space-y-1">
+              <Phone className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-sm font-bold text-slate-700">
+                Nenhum número encontrado
+              </p>
+              <p className="text-xs text-slate-500">
+                Quando os jogadores salvarem o WhatsApp no app, eles aparecem aqui.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                    <th className="py-2.5 pr-3 font-extrabold">Técnico</th>
+                    <th className="py-2.5 px-3 font-extrabold">WhatsApp</th>
+                    <th className="py-2.5 px-3 font-extrabold hidden md:table-cell">Clube</th>
+                    <th className="py-2.5 px-3 font-extrabold hidden lg:table-cell">E-mail</th>
+                    <th className="py-2.5 px-3 font-extrabold hidden sm:table-cell">Atualizado</th>
+                    <th className="py-2.5 pl-3 font-extrabold text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredContacts.map((c) => {
+                    const waUrl = buildWhatsAppDirectUrl(c.phone);
+                    return (
+                      <tr key={c.uid} className="hover:bg-slate-50/70">
+                        <td className="py-3 pr-3">
+                          <span className="block font-extrabold text-slate-900">
+                            {c.displayName}
+                          </span>
+                          <span className="block font-mono text-[11px] text-slate-500">
+                            {c.userCode}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 font-mono font-bold text-emerald-700 tabular-nums whitespace-nowrap">
+                          {c.phone}
+                        </td>
+                        <td className="py-3 px-3 text-slate-600 hidden md:table-cell">
+                          {c.favoriteClubName || '-'}
+                        </td>
+                        <td className="py-3 px-3 text-slate-500 hidden lg:table-cell">
+                          {c.email}
+                        </td>
+                        <td className="py-3 px-3 text-slate-500 tabular-nums hidden sm:table-cell whitespace-nowrap">
+                          {formatTimestampShort(c.updatedAt)}
+                        </td>
+                        <td className="py-3 pl-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPhone(c.uid, c.phone)}
+                              title="Copiar número"
+                              className="min-h-[36px] px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 inline-flex items-center gap-1 font-bold"
+                            >
+                              {copiedUid === c.uid ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                              <span className="hidden sm:inline">
+                                {copiedUid === c.uid ? 'Copiado' : 'Copiar'}
+                              </span>
+                            </button>
+                            {waUrl && (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[36px] px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 font-bold"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">WhatsApp</span>
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {adminTab === 'FEEDBACK' && (
+        <section className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900 inline-flex items-center gap-2">
+                <Bug className="w-4 h-4 text-emerald-700" />
+                Central de Bugs, Problemas &amp; Feedback
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Gerencie relatos enviados pelos jogadores e responda direto pelo app.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadFeedbacks()}
+              disabled={loadingFeedbacks}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingFeedbacks ? 'animate-spin' : ''}`} />
+              Atualizar
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={fbCategoryFilter}
+              onChange={(e) => setFbCategoryFilter(e.target.value as 'ALL' | FeedbackCategory)}
+              className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700"
+            >
+              <option value="ALL">Todas categorias</option>
+              <option value="BUG">Bugs</option>
+              <option value="PROBLEMA">Problemas</option>
+              <option value="FEEDBACK">Feedbacks</option>
+              <option value="SUGESTAO">Sugestões</option>
+            </select>
+            <select
+              value={fbStatusFilter}
+              onChange={(e) => setFbStatusFilter(e.target.value as 'ALL' | FeedbackStatus)}
+              className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700"
+            >
+              <option value="ALL">Todos status</option>
+              <option value="ABERTO">Abertos</option>
+              <option value="EM_ANALISE">Em análise</option>
+              <option value="RESOLVIDO">Resolvidos</option>
+            </select>
+          </div>
+
+          {loadingFeedbacks && feedbacks.length === 0 ? (
+            <p className="text-xs text-slate-500 py-8 text-center">
+              Carregando relatos...
+            </p>
+          ) : filteredFeedbacks.length === 0 ? (
+            <div className="py-10 text-center space-y-1">
+              <Bug className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-sm font-bold text-slate-700">
+                Nenhum relato neste filtro
+              </p>
+              <p className="text-xs text-slate-500">
+                Quando jogadores reportarem bugs ou ideias, eles aparecem aqui.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredFeedbacks.map((fb) => {
+                const st = ADMIN_FB_STATUS_STYLE[fb.status] || ADMIN_FB_STATUS_STYLE.ABERTO;
+                const waUrl = fb.userPhone ? buildWhatsAppDirectUrl(fb.userPhone) : null;
+                const busy = busyReportId === fb.reportId;
+                return (
+                  <article
+                    key={fb.reportId}
+                    className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500">
+                          <span className="uppercase tracking-wider text-slate-700 font-extrabold">
+                            {ADMIN_FB_CAT_LABEL[fb.category]}
+                          </span>
+                          <span>·</span>
+                          <span>{fb.userName} ({fb.userCode})</span>
+                          {fb.screenContext && (
+                            <>
+                              <span>·</span>
+                              <span>Tela: {fb.screenContext}</span>
+                            </>
+                          )}
+                          <span>·</span>
+                          <span className="tabular-nums">{formatTimestampShort(fb.createdAt)}</span>
+                        </div>
+                        <h4 className="text-sm font-extrabold text-slate-900 mt-1">
+                          {fb.title}
+                        </h4>
+                      </div>
+
+                      <span className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${st.cls}`}>
+                        {st.label}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed bg-white rounded-xl border border-slate-200/70 p-3">
+                      {fb.description}
+                    </p>
+
+                    {fb.userPhone && (
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-mono font-bold text-slate-700 tabular-nums">
+                          Tel: {fb.userPhone}
+                        </span>
+                        {waUrl && (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-emerald-700 hover:underline font-bold"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            Chamar no WhatsApp
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="space-y-2 pt-1">
+                      <input
+                        type="text"
+                        maxLength={300}
+                        placeholder="Resposta opcional para o jogador..."
+                        value={draftNotes[fb.reportId] ?? ''}
+                        onChange={(e) =>
+                          setDraftNotes((prev) => ({ ...prev, [fb.reportId]: e.target.value }))
+                        }
+                        className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 outline-none focus:border-emerald-600"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleUpdateReport(fb.reportId, 'ABERTO')}
+                            className="min-h-[36px] px-3 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold disabled:opacity-50"
+                          >
+                            Aberto
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleUpdateReport(fb.reportId, 'EM_ANALISE')}
+                            className="min-h-[36px] px-3 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-[11px] font-bold disabled:opacity-50"
+                          >
+                            Em análise
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleUpdateReport(fb.reportId, 'RESOLVIDO')}
+                            className="min-h-[36px] px-3 rounded-lg border border-emerald-200 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50"
+                          >
+                            Resolvido
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleDeleteReport(fb.reportId)}
+                          className="min-h-[36px] px-3 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Excluir
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {adminTab === 'CONFIG' && (
+      <>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Prize, WhatsApp & Bonus Settings */}
         <section className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
@@ -642,6 +1174,8 @@ export const AdminOwnerView: React.FC<AdminOwnerViewProps> = ({
           </div>
         )}
       </section>
+      </>
+      )}
     </div>
   );
 };

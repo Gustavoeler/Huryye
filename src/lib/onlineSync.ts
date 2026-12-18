@@ -176,12 +176,15 @@ export async function initOrJoinOnlineLeagueRoom(params: {
         id: remoteRoom.roomId,
         onlineRoomId: remoteRoom.roomId,
         hostUid: remoteRoom.hostUid,
+        hostIsPlaying: remoteRoom.hostIsPlaying ?? true,
         syncVersion: 1,
         inviteCode: remoteRoom.inviteCode,
         isMultiplayerFriendRoom: true,
         auction: {
           ...created.auction,
-          cardEndsAt: created.auction.cardEndsAt ?? Date.now() + 2600,
+          isStarted: true,
+          isOpen: true,
+          cardEndsAt: Date.now() + 3500,
         },
         clubs: assignedClubs.map((c) => ({ ...c, roomId: remoteRoom.roomId })),
         fixtures: created.fixtures.map((f) => ({ ...f, roomId: remoteRoom.roomId })),
@@ -308,11 +311,21 @@ export async function initOrJoinOnlineLeagueRoom(params: {
     ];
 
     const nextVersion = (existing.syncVersion || 1) + 1;
+    const ensureRunningAuction =
+      !existingRoom.auction.finalized && !existingRoom.auction.isStarted;
     const nextRoom = dehydrateRoomForStorage({
       ...existingRoom,
       syncVersion: nextVersion,
       clubs: updatedClubs,
       members: updatedMembers,
+      auction: ensureRunningAuction
+        ? {
+            ...existingRoom.auction,
+            isStarted: true,
+            isOpen: true,
+            cardEndsAt: existingRoom.auction.cardEndsAt || Date.now() + 3500,
+          }
+        : existingRoom.auction,
     });
 
     tx.update(

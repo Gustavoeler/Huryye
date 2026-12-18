@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Award,
   Bot,
+  Bug,
   Check,
   ChevronRight,
   Copy,
@@ -14,6 +15,7 @@ import {
   LogIn,
   LogOut,
   MessageCircle,
+  Phone,
   PlayCircle,
   Settings,
   Shield,
@@ -29,6 +31,7 @@ import {
   createMultiplayerRoom,
   describeGoogleAuthError,
   joinMultiplayerRoomByCode,
+  lookupRoomByCode,
   normalizeHttpsUrl,
   saveAppConfig,
   signInWithGoogle,
@@ -37,12 +40,14 @@ import {
 import {
   AdminSettings,
   MarketRule,
+  PlayerRegistrationDoc,
   RoomFormat,
   ScheduleMode,
   TeamSizeMode,
   UserProfile,
 } from '../types/game';
 import { validateCleanName } from '../utils/profanityFilter';
+import { JoinRegistrationModal } from './JoinRegistrationModal';
 
 interface LoginViewProps {
   loadingAuth: boolean;
@@ -214,6 +219,10 @@ interface LobbyHubViewProps {
   onResumeLocalSeason: () => void;
   onAdminSavedLocal: (next: AdminSettings) => void;
   onOpenDemo?: () => void;
+  onOpenFeedback?: () => void;
+  onOpenPhonePrompt?: () => void;
+  onOpenAdminPanel?: () => void;
+  userPhone?: string;
 }
 
 export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
@@ -228,6 +237,10 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
   onResumeLocalSeason,
   onAdminSavedLocal,
   onOpenDemo,
+  onOpenFeedback,
+  onOpenPhonePrompt,
+  onOpenAdminPanel,
+  userPhone,
 }) => {
   const [expandedPanel, setExpandedPanel] = useState<'NONE' | 'CREATE' | 'JOIN' | 'BOT'>('NONE');
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -245,6 +258,7 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
   const [startingBudgetM, setStartingBudgetM] = useState<number>(500);
   const [teamSize, setTeamSize] = useState<TeamSizeMode>(11);
   const [isPublic, setIsPublic] = useState(true);
+  const [hostIsPlaying, setHostIsPlaying] = useState(true);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [roomFormError, setRoomFormError] = useState<string | null>(null);
   const [createdRoomPreview, setCreatedRoomPreview] = useState<RemoteRoomDoc | null>(null);
@@ -254,6 +268,7 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [joiningCode, setJoiningCode] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [pendingRegRoom, setPendingRegRoom] = useState<RemoteRoomDoc | null>(null);
 
   // Random Bot Match state
   const [botCompetition, setBotCompetition] = useState<'BRASILEIRAO' | 'CHAMPIONS'>('BRASILEIRAO');
@@ -328,6 +343,7 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
         startingBudgetM,
         teamSize,
         isPublic,
+        hostIsPlaying: isAdmin ? hostIsPlaying : true,
       };
       const created = await createMultiplayerRoom(
         firebaseUser,
@@ -345,35 +361,68 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
     }
   };
 
+  const enterJoinedRoom = async (room: RemoteRoomDoc, overrideName?: string) => {
+    const res = await joinMultiplayerRoomByCode(
+      firebaseUser,
+      overrideName?.trim() || userProfile.name,
+      userProfile.userCode,
+      room.inviteCode
+    );
+    if (res.ok === false) {
+      setJoinError(res.error);
+      return false;
+    }
+    const r = res.room;
+    onSelectSession({
+      mode: r.hostIsPlaying === false && r.hostUid === firebaseUser.uid ? 'FRIEND_CREATE' : 'FRIEND_JOIN',
+      remoteRoom: r,
+      competition: r.competition,
+      format: r.format,
+      scheduleMode: r.scheduleMode,
+      matchDurationMinutes: r.matchDurationMinutes,
+      marketRule: r.marketRule,
+      startingBudgetM: r.startingBudgetM ?? 500,
+      teamSize: r.teamSize ?? 11,
+      roomName: r.name,
+    });
+    return true;
+  };
+
   const handleJoinWithCode = async (rawCode: string) => {
     setJoinError(null);
     setJoiningCode(true);
     try {
-      const res = await joinMultiplayerRoomByCode(
-        firebaseUser,
-        userProfile.name,
-        userProfile.userCode,
-        rawCode
-      );
-      if (res.ok === false) {
-        setJoinError(res.error);
+      const lookup = await lookupRoomByCode(firebaseUser, rawCode);
+      if (lookup.ok === false) {
+        setJoinError(lookup.error);
         return;
       }
-      const r = res.room;
-      onSelectSession({
-        mode: 'FRIEND_JOIN',
-        remoteRoom: r,
-        competition: r.competition,
-        format: r.format,
-        scheduleMode: r.scheduleMode,
-        matchDurationMinutes: r.matchDurationMinutes,
-        marketRule: r.marketRule,
-        startingBudgetM: r.startingBudgetM ?? 500,
-        teamSize: r.teamSize ?? 11,
-        roomName: r.name,
-      });
+      const isOrganizerOnlyHost =
+        lookup.room.hostIsPlaying === false && lookup.room.hostUid === firebaseUser.uid;
+      if (lookup.alreadyMember || isOrganizerOnlyHost) {
+        await enterJoinedRoom(lookup.room);
+        return;
+      }
+      // Show registration spreadsheet (Nome, Idade, WhatsApp, Instagram) before entering
+      setPendingRegRoom(lookup.room);
     } catch (err) {
       setJoinError(err instanceof Error ? err.message : 'Erro ao entrar na sala.');
+    } finally {
+      setJoiningCode(false);
+    }
+  };
+
+  const completeJoinAfterRegistration = async (
+    room: RemoteRoomDoc,
+    registration: PlayerRegistrationDoc
+  ) => {
+    setPendingRegRoom(null);
+    setJoinError(null);
+    setJoiningCode(true);
+    try {
+      await enterJoinedRoom(room, registration.displayName || userProfile.name);
+    } catch (err) {
+      setJoinError(err instanceof Error ? err.message : 'Erro ao concluir entrada na sala.');
     } finally {
       setJoiningCode(false);
     }
@@ -463,7 +512,19 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
               className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#111915] hover:bg-[#17231D] border border-[#16EE68]/35 text-[#16EE68] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <PlayCircle className="w-4 h-4" />
-              <span>Como Jogar</span>
+              <span className="hidden sm:inline">Como Jogar</span>
+            </button>
+          )}
+
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              title="Bugs, Problemas & Feedback"
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#111915] hover:bg-[#17231D] border border-white/15 text-slate-200 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Bug className="w-4 h-4 text-amber-300" />
+              <span className="hidden md:inline">Bugs &amp; Feedback</span>
             </button>
           )}
 
@@ -480,11 +541,11 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
           {isAdmin && (
             <button
               type="button"
-              onClick={openAdminModal}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shadow"
+              onClick={onOpenAdminPanel || openAdminModal}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shadow shrink-0"
             >
-              <Crown className="w-4 h-4" />
-              <span className="hidden sm:inline">Editar Prêmio</span>
+              <Crown className="w-4 h-4 shrink-0" />
+              <span>Painel ADM</span>
             </button>
           )}
 
@@ -747,13 +808,17 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-emerald-500/15 border border-emerald-400/40">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-[#16EE68]">
-                      Sala Criada com Sucesso
+                      {createdRoomPreview.hostIsPlaying === false
+                        ? 'ADM · Só Organizador (não ocupa vaga)'
+                        : 'Sala Criada com Sucesso'}
                     </p>
                     <h4 className="text-xl font-extrabold text-white mt-1">
                       {createdRoomPreview.name}
                     </h4>
                     <p className="text-xs text-slate-200 mt-1">
-                      Compartilhe este código para seus amigos entrarem antes do leilão:
+                      {createdRoomPreview.hostIsPlaying === false
+                        ? `0/${createdRoomPreview.maxPlayers} vagas livres — compartilhe o código para os jogadores entrarem:`
+                        : 'Compartilhe este código para seus amigos entrarem antes do leilão:'}
                     </p>
                   </div>
 
@@ -808,7 +873,9 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
                     className="min-h-[44px] px-6 py-3 rounded-xl bg-[#16EE68] hover:bg-[#12D85C] text-slate-950 font-extrabold text-sm inline-flex items-center gap-2 whitespace-nowrap"
                   >
                     <Sparkles className="w-4 h-4" />
-                    Criar Meu Time & Ir para o Leilão
+                    {createdRoomPreview.hostIsPlaying === false
+                      ? 'Acompanhar Sala (Modo ADM)'
+                      : 'Criar Meu Time & Ir para o Leilão'}
                   </button>
                 </div>
               </div>
@@ -978,7 +1045,7 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
                     </select>
                   </div>
 
-                  <div className="sm:col-span-2 lg:col-span-1 flex items-center pt-4">
+                  <div className="sm:col-span-2 lg:col-span-1 flex flex-col justify-center gap-2.5 pt-2">
                     <label className="flex items-center gap-2.5 text-xs text-slate-200 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -990,6 +1057,19 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
                         Listar sala publicamente (desmarque para entrar apenas por código)
                       </span>
                     </label>
+                    {isAdmin && (
+                      <label className="flex items-center gap-2.5 text-xs text-amber-200 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={!hostIsPlaying}
+                          onChange={(e) => setHostIsPlaying(!e.target.checked)}
+                          className="rounded border-amber-300/40 bg-black/40 text-amber-400"
+                        />
+                        <span>
+                          Não vou jogar (só criar e acompanhar a sala como ADM)
+                        </span>
+                      </label>
+                    )}
                   </div>
                 </div>
 
@@ -1033,16 +1113,23 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {availableRooms.map((r) => {
                   const alreadyMember = r.memberUids.includes(firebaseUser.uid);
+                  const isAdminOrganizerOnly =
+                    r.hostUid === firebaseUser.uid && r.hostIsPlaying === false;
                   return (
                     <div
                       key={r.roomId}
-                      className="rounded-2xl border border-white/15 bg-black/35 p-4 flex flex-col justify-between gap-3"
+                      className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 ${
+                        isAdminOrganizerOnly
+                          ? 'border-amber-400/45 bg-amber-950/20'
+                          : 'border-white/15 bg-black/35'
+                      }`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
-                          <span className="text-[#16EE68]">
-                            {r.competition === 'CHAMPIONS' ? 'Campeões' : 'Brasileirão'} ·{' '}
-                            {r.matchDurationMinutes} min
+                          <span className={isAdminOrganizerOnly ? 'text-amber-300' : 'text-[#16EE68]'}>
+                            {isAdminOrganizerOnly
+                              ? 'Sua Sala (Organizador)'
+                              : `${r.competition === 'CHAMPIONS' ? 'Campeões' : 'Brasileirão'} · ${r.matchDurationMinutes} min`}
                           </span>
                           <span className="font-mono text-amber-300">{r.inviteCode}</span>
                         </div>
@@ -1054,18 +1141,41 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
                         </p>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={joiningCode}
-                        onClick={() => void handleJoinWithCode(r.inviteCode)}
-                        className="w-full min-h-[44px] py-2 rounded-xl bg-[#16EE68] hover:bg-[#12D85C] text-slate-950 text-xs font-extrabold whitespace-nowrap"
-                      >
-                        {alreadyMember
-                          ? r.status === 'LOBBY'
-                            ? 'Entrar & Criar Meu Time'
-                            : 'Continuar na Sala'
-                          : 'Participar da Sala'}
-                      </button>
+                      {isAdminOrganizerOnly ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSelectSession({
+                              mode: 'FRIEND_CREATE',
+                              remoteRoom: r,
+                              competition: r.competition,
+                              format: r.format,
+                              scheduleMode: r.scheduleMode,
+                              matchDurationMinutes: r.matchDurationMinutes,
+                              marketRule: r.marketRule,
+                              startingBudgetM: r.startingBudgetM ?? 500,
+                              teamSize: r.teamSize ?? 11,
+                              roomName: r.name,
+                            })
+                          }
+                          className="w-full min-h-[44px] py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold whitespace-nowrap"
+                        >
+                          Acompanhar Sala (ADM)
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={joiningCode}
+                          onClick={() => void handleJoinWithCode(r.inviteCode)}
+                          className="w-full min-h-[44px] py-2 rounded-xl bg-[#16EE68] hover:bg-[#12D85C] text-slate-950 text-xs font-extrabold whitespace-nowrap"
+                        >
+                          {alreadyMember
+                            ? r.status === 'LOBBY'
+                              ? 'Entrar & Criar Meu Time'
+                              : 'Continuar na Sala'
+                            : 'Participar da Sala'}
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -1239,6 +1349,40 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
               </button>
             )}
 
+            {onOpenPhonePrompt && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  onOpenPhonePrompt();
+                }}
+                className="w-full min-h-[46px] px-4 py-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-xs inline-flex items-center justify-between"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Phone className="w-4 h-4 text-[#16EE68]" />
+                  {userPhone ? `WhatsApp: ${userPhone}` : 'Cadastrar meu WhatsApp'}
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              </button>
+            )}
+
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  onOpenFeedback();
+                }}
+                className="w-full min-h-[46px] px-4 py-3 rounded-2xl bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 text-amber-200 font-bold text-xs inline-flex items-center justify-between"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Bug className="w-4 h-4 text-amber-300" />
+                  Bugs, Problemas &amp; Feedback
+                </span>
+                <ChevronRight className="w-4 h-4 text-amber-300" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -1398,6 +1542,19 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
           </form>
         </div>
       )}
+
+      <JoinRegistrationModal
+        open={Boolean(pendingRegRoom)}
+        user={firebaseUser}
+        room={pendingRegRoom}
+        defaultName={userProfile.name}
+        defaultPhone={userPhone}
+        userCode={userProfile.userCode}
+        onCancel={() => setPendingRegRoom(null)}
+        onSubmitted={(room, registration) =>
+          void completeJoinAfterRegistration(room, registration)
+        }
+      />
     </div>
   );
 };

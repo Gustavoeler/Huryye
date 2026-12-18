@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import {
+  Bug,
   Calendar,
   Crown,
   Gavel,
@@ -9,6 +10,7 @@ import {
   LogOut,
   Menu,
   Palette,
+  Phone,
   Play,
   PlayCircle,
   Store,
@@ -22,6 +24,7 @@ import { ClubCrest } from './components/ClubCrest';
 import { CrestKitStudioView } from './components/CrestKitStudioView';
 import { DemoVideoModal } from './components/DemoVideoModal';
 import { DrawCeremonyModal } from './components/DrawCeremonyModal';
+import { FeedbackModal } from './components/FeedbackModal';
 import { FirestoreErrorBoundary } from './components/FirestoreErrorBoundary';
 import { HomeView } from './components/HomeView';
 import { LibertadoresView } from './components/LibertadoresView';
@@ -35,20 +38,26 @@ import { Match25DView } from './components/Match25DView';
 import { MatchesFilterMode, MatchesView } from './components/MatchesView';
 import { MoneyRainOverlay } from './components/MoneyRainOverlay';
 import { OnboardingWizard } from './components/OnboardingWizard';
-import { AdminOwnerView, RoomsView } from './components/RoomsAndAdminViews';
+import { PhonePromptModal } from './components/PhonePromptModal';
+import { AdminDashboardView } from './components/AdminDashboardView';
+import { RoomsView } from './components/RoomsAndAdminViews';
 import { SquadTacticsView } from './components/SquadTacticsView';
 import { TableView } from './components/TableView';
 import {
   RemoteRoomDoc,
   auth,
+  getMyPlayerContact,
   isVerifiedAdminUser,
+  recordAdminPlayerLogin,
   saveAppConfig,
   signOutUser,
   subscribeAppConfig,
+  subscribeHostedRooms,
   subscribeMyRooms,
   subscribePublicRooms,
   syncUserProfileDocs,
   testConnection,
+  updateAdminPlayerSnapshot,
   updateRemoteRoomStatus,
   updateRoomMemberClub,
 } from './lib/firebase';
@@ -90,6 +99,7 @@ import {
   fillRemainingSquadIfNeeded,
   finalizeAuctionRosters,
   getLibertadoresBonuses,
+  getOnlineRoomDriverUid,
   getRoomTeamSize,
   getSortedStandings,
   hydrateLibertadoresForViewer,
@@ -315,6 +325,8 @@ function CopaManagerApp() {
 
   const [publicRooms, setPublicRooms] = useState<RemoteRoomDoc[]>([]);
   const [myRooms, setMyRooms] = useState<RemoteRoomDoc[]>([]);
+  const [hostedRooms, setHostedRooms] = useState<RemoteRoomDoc[]>([]);
+  const [spectatorWaitingRoom, setSpectatorWaitingRoom] = useState<RemoteRoomDoc | null>(null);
 
   const [state, setState] = useState<PersistedState>(() => loadInitialState());
   const [activeTab, setActiveTab] = useState<MainTab>('INICIO');
@@ -362,7 +374,17 @@ function CopaManagerApp() {
     });
   }, []);
 
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [demoScene, setDemoScene] = useState(0);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [userPhone, setUserPhone] = useState('');
+  const [phonePromptOpen, setPhonePromptOpen] = useState(false);
+  const [phonePromptEditing, setPhonePromptEditing] = useState(false);
+  const [showLobbyAdmin, setShowLobbyAdmin] = useState(false);
+
   const syncedUidRef = useRef<string | null>(null);
+  const lastAdminSnapSigRef = useRef<string>('');
+  const phoneCheckedUidRef = useRef<string | null>(null);
   const lastMarketTransferIdRef = useRef<string | null>(null);
   const marketNoticeInitializedRef = useRef<boolean>(false);
   const matchAlertMutatingRef = useRef<boolean>(false);
@@ -377,9 +399,16 @@ function CopaManagerApp() {
       setAuthReady(true);
       if (!user) {
         syncedUidRef.current = null;
+        lastAdminSnapSigRef.current = '';
+        phoneCheckedUidRef.current = null;
+        setUserPhone('');
+        setPhonePromptOpen(false);
+        setShowLobbyAdmin(false);
         setFlowStage('LOBBY');
         setPublicRooms([]);
         setMyRooms([]);
+        setHostedRooms([]);
+        setSpectatorWaitingRoom(null);
       } else {
         const verifiedAdmin = isVerifiedAdminUser(user);
         setState((prev) => {
@@ -402,6 +431,30 @@ function CopaManagerApp() {
     return unsubscribe;
   }, []);
 
+  // Load saved WhatsApp phone & prompt politely once if missing
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+    if (phoneCheckedUidRef.current === firebaseUser.uid) return;
+    phoneCheckedUidRef.current = firebaseUser.uid;
+    void (async () => {
+      const contact = await getMyPlayerContact(firebaseUser);
+      if (contact?.phone) {
+        setUserPhone(contact.phone);
+      } else {
+        try {
+          const dismissedKey = `cm_phone_dismissed_${firebaseUser.uid}`;
+          if (!localStorage.getItem(dismissedKey)) {
+            setPhonePromptEditing(false);
+            setPhonePromptOpen(true);
+          }
+        } catch {
+          setPhonePromptEditing(false);
+          setPhonePromptOpen(true);
+        }
+      }
+    })();
+  }, [authReady, firebaseUser]);
+
   // 2. Sync authenticated profile + probe connection + subscribe Firestore appConfig & rooms (only when signed in)
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
@@ -419,6 +472,31 @@ function CopaManagerApp() {
         userCode,
         state.userClubIdentity.shortName
       );
+      const curRoom =
+        state.rooms.find((r) => r.id === state.activeRoomId) || state.rooms[0];
+      const curClub =
+        curRoom?.clubs.find((c) => c.isUser) || curRoom?.clubs[0];
+      const playersList = curClub?.players || [];
+      const avgAge =
+        playersList.length > 0
+          ? playersList.reduce((acc, p) => acc + (p.age || 0), 0) / playersList.length
+          : 0;
+      const avgOvr =
+        playersList.length > 0
+          ? playersList.reduce((acc, p) => acc + (p.ovr || 0), 0) / playersList.length
+          : 0;
+      void recordAdminPlayerLogin(firebaseUser, {
+        displayName,
+        userCode,
+        favoriteClubName: curClub?.identity?.fullName || state.userClubIdentity.shortName || '',
+        clubOvr: avgOvr,
+        clubAvgAge: avgAge,
+        clubPlayersCount: playersList.length,
+        clubBudgetM: curClub?.budgetM || 0,
+        activeRoomCode: curRoom?.inviteCode || '',
+        activeRoomName: curRoom?.name || '',
+        lastScreen: flowStage,
+      });
     }
 
     const unsubConfig = subscribeAppConfig(
@@ -470,10 +548,21 @@ function CopaManagerApp() {
       }
     );
 
+    const unsubHosted = subscribeHostedRooms(
+      firebaseUser.uid,
+      (rooms) => {
+        setHostedRooms(rooms);
+      },
+      (err) => {
+        console.warn('Falha temporária ao listar salas criadas:', err.message);
+      }
+    );
+
     return () => {
       unsubConfig();
       unsubPublic();
       unsubMine();
+      unsubHosted();
     };
   }, [authReady, firebaseUser]);
 
@@ -495,10 +584,75 @@ function CopaManagerApp() {
   const activeOnlineRoomId = activeRoom.isMultiplayerFriendRoom
     ? activeRoom.onlineRoomId || activeRoom.id
     : null;
+  const isOnlineSpectator = Boolean(
+    activeOnlineRoomId &&
+      firebaseUser &&
+      !activeRoom.clubs.some((c) => c.ownerUid === firebaseUser.uid)
+  );
+  const isOnlineSpectatorRef = useRef(isOnlineSpectator);
+  isOnlineSpectatorRef.current = isOnlineSpectator;
   const activeRoomRef = useRef(activeRoom);
   activeRoomRef.current = activeRoom;
   const firebaseUserRef = useRef(firebaseUser);
   firebaseUserRef.current = firebaseUser;
+
+  // Keep admin player club/room snapshot fresh only on meaningful changes (debounced)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || syncedUidRef.current !== firebaseUser.uid) return;
+    if (isOnlineSpectator) return;
+    const playersList = userClub?.players || [];
+    const avgAge =
+      playersList.length > 0
+        ? Math.round(
+            (playersList.reduce((acc, p) => acc + (p.age || 0), 0) / playersList.length) * 10
+          ) / 10
+        : 0;
+    const avgOvr =
+      playersList.length > 0
+        ? Math.round(
+            (playersList.reduce((acc, p) => acc + (p.ovr || 0), 0) / playersList.length) * 10
+          ) / 10
+        : 0;
+    const screenLabel = subView !== 'NONE' ? subView : flowStage === 'SEASON' ? activeTab : flowStage;
+    const clubName = userClub?.identity?.fullName || state.userClubIdentity.shortName || '';
+    const roomCode = activeRoom?.inviteCode || '';
+    const sig = `${clubName}|${avgOvr}|${avgAge}|${playersList.length}|${userClub?.budgetM || 0}|${roomCode}|${screenLabel}`;
+    if (sig === lastAdminSnapSigRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      lastAdminSnapSigRef.current = sig;
+      void updateAdminPlayerSnapshot(firebaseUser, {
+        displayName: state.userProfile.name || 'Técnico Campeão',
+        userCode:
+          state.userProfile.userCode ||
+          generateUserCode(state.userProfile.name || 'Técnico Campeão'),
+        favoriteClubName: clubName,
+        clubOvr: avgOvr,
+        clubAvgAge: avgAge,
+        clubPlayersCount: playersList.length,
+        clubBudgetM: userClub?.budgetM || 0,
+        activeRoomCode: roomCode,
+        activeRoomName: activeRoom?.name || '',
+        lastScreen: screenLabel,
+      });
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [
+    authReady,
+    firebaseUser,
+    isOnlineSpectator,
+    userClub?.identity?.fullName,
+    userClub?.budgetM,
+    userClub?.players,
+    activeRoom?.inviteCode,
+    activeRoom?.name,
+    state.userClubIdentity.shortName,
+    state.userProfile.name,
+    state.userProfile.userCode,
+    flowStage,
+    activeTab,
+    subView,
+  ]);
   const adminSettingsRef = useRef(state.adminSettings);
   adminSettingsRef.current = state.adminSettings;
 
@@ -564,6 +718,47 @@ function CopaManagerApp() {
     return unsub;
   }, [flowStage, activeOnlineRoomId, firebaseUser]);
 
+  // Wait live for the 1st player to initialize state/league when Admin opens an empty organizer-only room
+  useEffect(() => {
+    if (!spectatorWaitingRoom || !firebaseUser) return;
+    const roomId = spectatorWaitingRoom.roomId;
+    const unsub = subscribeOnlineLeagueState(
+      roomId,
+      firebaseUser.uid,
+      (payload) => {
+        if (!payload) return;
+        const hydratedRoom = hydrateRoomForViewer(payload.room, firebaseUser.uid);
+        const hydratedLib = payload.libertadores
+          ? hydrateLibertadoresForViewer(payload.libertadores, firebaseUser.uid)
+          : undefined;
+        setState((prev) => {
+          const hasRoom = prev.rooms.some(
+            (r) => r.id === hydratedRoom.id || r.onlineRoomId === roomId
+          );
+          const nextRooms = hasRoom
+            ? prev.rooms.map((r) =>
+                r.id === hydratedRoom.id || r.onlineRoomId === roomId
+                  ? hydratedRoom
+                  : r
+              )
+            : [hydratedRoom, ...prev.rooms];
+          return {
+            ...prev,
+            hasJoinedSeason: true,
+            rooms: nextRooms,
+            activeRoomId: hydratedRoom.id,
+            libertadores: hydratedLib ?? prev.libertadores,
+          };
+        });
+        setSpectatorWaitingRoom(null);
+        setFlowStage('SEASON');
+        setActiveTab('INICIO');
+        setSubView(!hydratedRoom.auction.finalized ? 'LEILAO' : 'NONE');
+      }
+    );
+    return unsub;
+  }, [spectatorWaitingRoom, firebaseUser]);
+
   // Countdown after auction ends (and between rounds in TRAINING_3MIN or online friend rooms)
   useEffect(() => {
     if (flowStage !== 'SEASON') return;
@@ -586,9 +781,9 @@ function CopaManagerApp() {
       if (diffSec === 0 && !activeRoom.matchAlertActive) {
         if (activeOnlineRoomId && firebaseUser) {
           const cur = activeRoomRef.current;
-          const isHost = cur.hostUid === firebaseUser.uid;
+          const isDriver = getOnlineRoomDriverUid(cur) === firebaseUser.uid;
           const overdue = Date.now() - cur.nextTickAt > 3500;
-          if ((isHost || overdue) && !matchAlertMutatingRef.current) {
+          if ((isDriver || overdue) && !matchAlertMutatingRef.current) {
             matchAlertMutatingRef.current = true;
             void mutateOnlineLeagueState(activeOnlineRoomId, firebaseUser.uid, ({ room }) => {
               if (room.matchAlertActive || Date.now() < room.nextTickAt) return null;
@@ -640,15 +835,14 @@ function CopaManagerApp() {
 
   // Auto-open live 2.5D match simultaneously for all online room players when matchAlertActive flips true
   useEffect(() => {
-    if (flowStage !== 'SEASON' || !activeOnlineRoomId) return;
+    if (flowStage !== 'SEASON' || !activeOnlineRoomId || isOnlineSpectator) return;
     if (
       activeRoom.auction.finalized &&
       activeRoom.status !== 'FINISHED' &&
       activeRoom.matchAlertActive &&
       nextUserFixtureId &&
       nextUserFixtureStatus !== 'FINISHED' &&
-      subViewRef.current === 'NONE' &&
-      (activeTabRef.current === 'INICIO' || activeTabRef.current === 'JOGOS')
+      subViewRef.current === 'NONE'
     ) {
       setLiveLibMatchId(null);
       setLiveFixtureId(nextUserFixtureId);
@@ -657,6 +851,7 @@ function CopaManagerApp() {
   }, [
     flowStage,
     activeOnlineRoomId,
+    isOnlineSpectator,
     activeRoom.auction.finalized,
     activeRoom.status,
     activeRoom.matchAlertActive,
@@ -693,11 +888,11 @@ function CopaManagerApp() {
       const windowExpired = Date.now() >= windowEndsAt;
       if (!allDone && !windowExpired) return;
 
-      const isHost = cur.hostUid === firebaseUser.uid;
+      const isDriver = getOnlineRoomDriverUid(cur) === firebaseUser.uid;
       const fallbackOverdue =
         (allDone && Date.now() - cur.nextTickAt > 4000) ||
         (windowExpired && Date.now() - windowEndsAt > 4500);
-      if (!isHost && !fallbackOverdue) return;
+      if (!isDriver && !fallbackOverdue) return;
 
       roundSettleMutatingRef.current = true;
       void mutateOnlineLeagueState(activeOnlineRoomId, firebaseUser.uid, ({ room }) => {
@@ -731,7 +926,8 @@ function CopaManagerApp() {
           if (
             res.applied &&
             res.room?.status === 'FINISHED' &&
-            res.room.hostUid === firebaseUser.uid
+            (res.room.hostUid === firebaseUser.uid ||
+              getOnlineRoomDriverUid(res.room) === firebaseUser.uid)
           ) {
             void updateRemoteRoomStatus(activeOnlineRoomId, 'FINISHED');
           }
@@ -741,6 +937,7 @@ function CopaManagerApp() {
         });
     };
 
+    checkAndSettleRound();
     const timer = setInterval(checkAndSettleRound, 2000);
     return () => clearInterval(timer);
   }, [
@@ -757,8 +954,8 @@ function CopaManagerApp() {
     if (flowStage !== 'SEASON') return;
     if (activeRoom.status === 'FINISHED' && !state.libertadores.active) {
       if (activeOnlineRoomId && firebaseUser) {
-        const isHost = activeRoom.hostUid === firebaseUser.uid;
-        if (isHost) {
+        const isDriver = getOnlineRoomDriverUid(activeRoom) === firebaseUser.uid;
+        if (isDriver) {
           void mutateOnlineLeagueState(
             activeOnlineRoomId,
             firebaseUser.uid,
@@ -831,7 +1028,7 @@ function CopaManagerApp() {
     const targetTick = state.libertadores.nextTickAt;
     if (!targetTick) {
       if (activeOnlineRoomId && firebaseUser) {
-        if (activeRoom.hostUid === firebaseUser.uid) {
+        if (getOnlineRoomDriverUid(activeRoomRef.current) === firebaseUser.uid) {
           void mutateOnlineLeagueState(
             activeOnlineRoomId,
             firebaseUser.uid,
@@ -914,9 +1111,9 @@ function CopaManagerApp() {
                   );
             const windowMs = (activeRoomRef.current.matchDurationMinutes || 3) * 60_000 + 120_000;
             const windowExpired = Date.now() - targetTick > windowMs;
-            const isHost = activeRoomRef.current.hostUid === firebaseUser.uid;
+            const isDriver = getOnlineRoomDriverUid(activeRoomRef.current) === firebaseUser.uid;
             const overdue = Date.now() - targetTick > 4500;
-            if ((!anyHumanPending || windowExpired) && (isHost || overdue) && !libAutoStepMutatingRef.current) {
+            if ((!anyHumanPending || windowExpired) && (isDriver || overdue) && !libAutoStepMutatingRef.current) {
               libAutoStepMutatingRef.current = true;
               void mutateOnlineLeagueState(
                 activeOnlineRoomId,
@@ -1024,6 +1221,7 @@ function CopaManagerApp() {
   }, []);
 
   const updateUserClub = (updater: (c: Club) => Club) => {
+    if (isOnlineSpectatorRef.current) return;
     updateActiveRoom((r) => ({
       ...r,
       clubs: r.clubs.map((c) => (c.isUser ? updater(c) : c)),
@@ -1031,7 +1229,7 @@ function CopaManagerApp() {
   };
 
   const handleClaimMission = (mission: CoachMissionStatus) => {
-    if (!mission.completed || mission.claimed) return;
+    if (isOnlineSpectatorRef.current || !mission.completed || mission.claimed) return;
     updateUserClub((c) => {
       if ((c.claimedMissionIds || []).includes(mission.id)) return c;
       return {
@@ -1712,6 +1910,9 @@ function CopaManagerApp() {
   const handleBuyMarketListing = (
     listing: MarketListing
   ): { ok: boolean; message: string } => {
+    if (isOnlineSpectatorRef.current) {
+      return { ok: false, message: 'Modo Organizador (ADM) não pode contratar jogadores.' };
+    }
     if (!isMarketOpenForRoom(activeRoom)) {
       return { ok: false, message: 'A janela de transferências está fechada.' };
     }
@@ -1781,6 +1982,7 @@ function CopaManagerApp() {
   };
 
   const handleSellPlayerToMarket = (player: Player, priceM: number) => {
+    if (isOnlineSpectatorRef.current) return;
     const cleanPrice = Math.max(1, Math.min(5000, Math.round(priceM)));
     updateActiveRoom((room) => {
       const seller = room.clubs.find((c) => c.isUser);
@@ -1809,6 +2011,7 @@ function CopaManagerApp() {
   };
 
   const handleCancelMarketListing = (listingId: string) => {
+    if (isOnlineSpectatorRef.current) return;
     updateActiveRoom((room) => {
       const seller = room.clubs.find((c) => c.isUser);
       if (!seller) return room;
@@ -1822,6 +2025,7 @@ function CopaManagerApp() {
   };
 
   const handleInstantSellHalfPrice = (player: Player) => {
+    if (isOnlineSpectatorRef.current) return;
     const salePriceM = Math.max(1, Math.round(player.valueM / 2));
     updateActiveRoom((room) => {
       const targetSize = getRoomTeamSize(room);
@@ -1879,6 +2083,7 @@ function CopaManagerApp() {
   };
 
   const handleFinalizeAuction = (draftForUser = false) => {
+    if (isOnlineSpectatorRef.current) return;
     updateActiveRoom((room) => {
       if (room.auction.finalized) return room;
 
@@ -1949,7 +2154,8 @@ function CopaManagerApp() {
     if (
       onlineRoomIdToUpdate &&
       firebaseUser &&
-      (activeRoom.hostUid === firebaseUser.uid ||
+      (getOnlineRoomDriverUid(activeRoom) === firebaseUser.uid ||
+        activeRoom.hostUid === firebaseUser.uid ||
         selectedSession?.remoteRoom?.hostUid === firebaseUser.uid)
     ) {
       void updateRemoteRoomStatus(onlineRoomIdToUpdate, 'IN_PROGRESS');
@@ -1966,6 +2172,7 @@ function CopaManagerApp() {
   };
 
   const handleSaveIdentity = (updated: ClubIdentity) => {
+    if (isOnlineSpectatorRef.current) return;
     setState((prev) => ({
       ...prev,
       userClubIdentity: updated,
@@ -2109,13 +2316,47 @@ function CopaManagerApp() {
     return message;
   };
 
-  const [demoOpen, setDemoOpen] = useState(false);
-  const [demoScene, setDemoScene] = useState(0);
   const openDemo = (scene = 0) => {
     setDemoScene(scene);
     setMoreOpen(false);
     setDemoOpen(true);
   };
+
+  const handleDismissPhonePrompt = () => {
+    setPhonePromptOpen(false);
+    if (firebaseUser) {
+      try {
+        localStorage.setItem(`cm_phone_dismissed_${firebaseUser.uid}`, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  };
+
+  const phoneAndFeedbackModals = (
+    <>
+      <PhonePromptModal
+        open={phonePromptOpen}
+        user={firebaseUser}
+        displayName={state.userProfile.name}
+        userCode={state.userProfile.userCode}
+        favoriteClubName={state.userClubIdentity.shortName}
+        initialPhone={userPhone}
+        isEditing={phonePromptEditing}
+        onSaved={(savedPhone) => setUserPhone(savedPhone)}
+        onDismiss={handleDismissPhonePrompt}
+      />
+      <FeedbackModal
+        open={feedbackOpen}
+        user={firebaseUser}
+        userName={state.userProfile.name}
+        userCode={state.userProfile.userCode}
+        userPhone={userPhone}
+        screenContext={flowStage === 'LOBBY' ? 'Lobby' : subView !== 'NONE' ? subView : activeTab}
+        onClose={() => setFeedbackOpen(false)}
+      />
+    </>
+  );
 
   // STEP 1 GATE: Must log in with Google before anything else
   if (!authReady || !firebaseUser) {
@@ -2131,8 +2372,104 @@ function CopaManagerApp() {
     );
   }
 
+  const handleAdminSpectateRoom = async (remoteRoom: RemoteRoomDoc) => {
+    if (!firebaseUser) return;
+    setJoiningOnlineRoom(true);
+    try {
+      const existing = await fetchOnlineLeagueState(remoteRoom.roomId);
+      if (existing) {
+        const hydratedRoom = hydrateRoomForViewer(existing.room, firebaseUser.uid);
+        const hydratedLib = existing.libertadores
+          ? hydrateLibertadoresForViewer(existing.libertadores, firebaseUser.uid)
+          : undefined;
+        setState((prev) => {
+          const hasRoom = prev.rooms.some(
+            (r) => r.id === hydratedRoom.id || r.onlineRoomId === remoteRoom.roomId
+          );
+          const nextRooms = hasRoom
+            ? prev.rooms.map((r) =>
+                r.id === hydratedRoom.id || r.onlineRoomId === remoteRoom.roomId
+                  ? hydratedRoom
+                  : r
+              )
+            : [hydratedRoom, ...prev.rooms];
+          return {
+            ...prev,
+            hasJoinedSeason: true,
+            rooms: nextRooms,
+            activeRoomId: hydratedRoom.id,
+            libertadores: hydratedLib ?? prev.libertadores,
+          };
+        });
+        setShowLobbyAdmin(false);
+        setFlowStage('SEASON');
+        setActiveTab('INICIO');
+        setSubView(!hydratedRoom.auction.finalized ? 'LEILAO' : 'NONE');
+      } else {
+        setShowLobbyAdmin(false);
+        setSpectatorWaitingRoom(remoteRoom);
+        setFlowStage('LOBBY');
+        setSubView('NONE');
+      }
+    } finally {
+      setJoiningOnlineRoom(false);
+    }
+  };
+
   // STEP 2 GATE: Lobby with Trophy Promo + Falling Money + WhatsApp + Friend Rooms / Random Bot
   if (flowStage === 'LOBBY') {
+    if (showLobbyAdmin && isAdmin) {
+      return (
+        <>
+          <AdminDashboardView
+            authUser={firebaseUser}
+            userDisplayName={state.userProfile.name || 'Administrador'}
+            userCode={
+              state.userProfile.userCode ||
+              generateUserCode(state.userProfile.name || 'Administrador')
+            }
+            rooms={state.rooms}
+            adminSettings={state.adminSettings}
+            libertadores={state.libertadores}
+            onUpdateSettings={(next) =>
+              setState((prev) => ({ ...prev, adminSettings: next }))
+            }
+            onPersistRemoteSettings={async (next) => {
+              if (!firebaseUser) return;
+              await saveAppConfig(firebaseUser, {
+                prizeValueText: next.prizeButtonValueText,
+                prizeHeadline: next.prizeHeadline,
+                whatsappGroupUrl: next.whatsappGroupUrl,
+                whatsappLabel: next.whatsappLabel,
+                libertadoresBonusBaseM: next.libertadoresBonusBaseM,
+                libertadoresBonusStepXM: next.libertadoresBonusStepXM,
+              });
+            }}
+            onAddUserToRoom={handleAddUserToRoom}
+            onSpectateRoom={handleAdminSpectateRoom}
+            onRoomCreatedInAdmin={(created) => {
+              setHostedRooms((prev) =>
+                prev.some((r) => r.roomId === created.roomId) ? prev : [created, ...prev]
+              );
+            }}
+            onResetCycle={() => {
+              const fresh = createFreshState(
+                { ...state.userProfile, isOwner: isAdmin, email: undefined },
+                state.userClubIdentity,
+                true
+              );
+              setState(fresh);
+              setShowLobbyAdmin(false);
+              setSubView('LEILAO');
+              setActiveTab('INICIO');
+            }}
+            onBack={() => setShowLobbyAdmin(false)}
+          />
+          {phoneAndFeedbackModals}
+        </>
+      );
+    }
+
     return (
       <>
         <LobbyHubView
@@ -2141,18 +2478,31 @@ function CopaManagerApp() {
           isAdmin={isAdmin}
           adminSettings={state.adminSettings}
           publicRooms={publicRooms}
-          myRooms={myRooms}
+          myRooms={Array.from(
+            new Map([...myRooms, ...hostedRooms].map((r) => [r.roomId, r])).values()
+          )}
           hasActiveLocalSeason={state.hasJoinedSeason}
           onOpenDemo={() => openDemo(0)}
+          onOpenFeedback={() => setFeedbackOpen(true)}
+          onOpenAdminPanel={isAdmin ? () => setShowLobbyAdmin(true) : undefined}
+          onOpenPhonePrompt={() => {
+            setPhonePromptEditing(true);
+            setPhonePromptOpen(true);
+          }}
+          userPhone={userPhone}
           onSelectSession={async (session) => {
             setSelectedSession(session);
             if (session.remoteRoom && firebaseUser) {
+              const isOrganizerOnly =
+                session.remoteRoom.hostIsPlaying === false &&
+                session.remoteRoom.hostUid === firebaseUser.uid;
               setJoiningOnlineRoom(true);
               try {
                 const existing = await fetchOnlineLeagueState(session.remoteRoom.roomId);
                 if (
                   existing &&
-                  existing.room.clubs.some((c) => c.ownerUid === firebaseUser.uid)
+                  (isOrganizerOnly ||
+                    existing.room.clubs.some((c) => c.ownerUid === firebaseUser.uid))
                 ) {
                   const hydratedRoom = hydrateRoomForViewer(existing.room, firebaseUser.uid);
                   const hydratedLib = existing.libertadores
@@ -2182,6 +2532,10 @@ function CopaManagerApp() {
                   setSubView(!hydratedRoom.auction.finalized ? 'LEILAO' : 'NONE');
                   return;
                 }
+                if (isOrganizerOnly && !existing) {
+                  setSpectatorWaitingRoom(session.remoteRoom);
+                  return;
+                }
               } catch (err) {
                 console.warn('Erro ao retomar sala online:', err);
               } finally {
@@ -2198,6 +2552,40 @@ function CopaManagerApp() {
             setState((prev) => ({ ...prev, adminSettings: next }))
           }
         />
+        {spectatorWaitingRoom && (
+          <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-3xl bg-[#0D1612] border border-amber-400/45 text-white p-6 space-y-4 shadow-2xl text-center">
+              <div className="w-12 h-12 rounded-2xl bg-amber-400/20 border border-amber-300/40 text-amber-300 flex items-center justify-center mx-auto">
+                <Crown className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                  Modo Organizador (ADM)
+                </p>
+                <h3 className="text-lg font-extrabold">{spectatorWaitingRoom.name}</h3>
+                <p className="text-xs text-slate-300">
+                  Você não ocupa vaga de jogador. Assim que o 1º participante criar o clube, a sala abrirá automaticamente para você acompanhar ao vivo.
+                </p>
+              </div>
+              <div className="py-3 px-4 rounded-2xl bg-black/50 border border-amber-300/35">
+                <p className="text-[11px] font-semibold text-slate-400">Código da Sala</p>
+                <p className="font-mono text-3xl font-black tracking-[0.22em] text-amber-300 mt-0.5">
+                  {spectatorWaitingRoom.inviteCode}
+                </p>
+                <p className="text-[11px] text-emerald-300 mt-1.5 font-semibold">
+                  Jogadores conectados: {hostedRooms.find((r) => r.roomId === spectatorWaitingRoom.roomId)?.memberCount ?? spectatorWaitingRoom.memberCount}/{spectatorWaitingRoom.maxPlayers}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSpectatorWaitingRoom(null)}
+                className="w-full min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold"
+              >
+                Voltar ao Lobby
+              </button>
+            </div>
+          </div>
+        )}
         {joiningOnlineRoom && (
           <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="rounded-2xl bg-white px-6 py-4 shadow-xl text-sm font-extrabold text-slate-800">
@@ -2210,6 +2598,7 @@ function CopaManagerApp() {
           initialScene={demoScene}
           onClose={() => setDemoOpen(false)}
         />
+        {phoneAndFeedbackModals}
       </>
     );
   }
@@ -2291,7 +2680,11 @@ function CopaManagerApp() {
                   identity,
                   buildInitialRoom: buildCustomRoom,
                 });
-                if (remoteRoom.hostUid === firebaseUser.uid && remoteRoom.status === 'LOBBY') {
+                if (
+                  (remoteRoom.hostUid === firebaseUser.uid ||
+                    remoteRoom.hostIsPlaying === false) &&
+                  remoteRoom.status === 'LOBBY'
+                ) {
                   void updateRemoteRoomStatus(remoteRoom.roomId, 'AUCTION');
                 }
 
@@ -2488,6 +2881,57 @@ function CopaManagerApp() {
     setMoreOpen(false);
   };
 
+  if (subView === 'ADMIN_DONO' && isAdmin) {
+    return (
+      <>
+        <AdminDashboardView
+          authUser={firebaseUser}
+          userDisplayName={state.userProfile.name || 'Administrador'}
+          userCode={
+            state.userProfile.userCode ||
+            generateUserCode(state.userProfile.name || 'Administrador')
+          }
+          rooms={state.rooms}
+          adminSettings={state.adminSettings}
+          libertadores={state.libertadores}
+          onUpdateSettings={(next) =>
+            setState((prev) => ({ ...prev, adminSettings: next }))
+          }
+          onPersistRemoteSettings={async (next) => {
+            if (!firebaseUser) return;
+            await saveAppConfig(firebaseUser, {
+              prizeValueText: next.prizeButtonValueText,
+              prizeHeadline: next.prizeHeadline,
+              whatsappGroupUrl: next.whatsappGroupUrl,
+              whatsappLabel: next.whatsappLabel,
+              libertadoresBonusBaseM: next.libertadoresBonusBaseM,
+              libertadoresBonusStepXM: next.libertadoresBonusStepXM,
+            });
+          }}
+          onAddUserToRoom={handleAddUserToRoom}
+          onSpectateRoom={handleAdminSpectateRoom}
+          onRoomCreatedInAdmin={(created) => {
+            setHostedRooms((prev) =>
+              prev.some((r) => r.roomId === created.roomId) ? prev : [created, ...prev]
+            );
+          }}
+          onResetCycle={() => {
+            const fresh = createFreshState(
+              { ...state.userProfile, isOwner: isAdmin, email: undefined },
+              state.userClubIdentity,
+              true
+            );
+            setState(fresh);
+            setSubView('LEILAO');
+            setActiveTab('INICIO');
+          }}
+          onBack={() => setSubView('NONE')}
+        />
+        {phoneAndFeedbackModals}
+      </>
+    );
+  }
+
   return (
     <div className={`min-h-screen bg-[#F5F7F6] text-slate-900 ${isAuctionLocked ? 'pb-10' : 'pb-24 lg:pb-10'}`}>
       <MoneyRainOverlay active={Boolean(rainLabel)} label={rainLabel || undefined} />
@@ -2585,6 +3029,15 @@ function CopaManagerApp() {
             </button>
             <button
               type="button"
+              onClick={() => setFeedbackOpen(true)}
+              title="Bugs, Problemas & Feedback"
+              className="inline-flex min-h-[36px] items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 whitespace-nowrap"
+            >
+              <Bug className="w-4 h-4 text-amber-600 shrink-0" />
+              <span className="hidden lg:inline">Feedback</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setFlowStage('LOBBY')}
               className="inline-flex min-h-[36px] items-center px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
             >
@@ -2659,11 +3112,25 @@ function CopaManagerApp() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-5">
+        {isOnlineSpectator && !isAuctionLocked && subView !== 'LEILAO' && (
+          <div className="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2">
+              <Crown className="w-4 h-4 text-amber-700 shrink-0" />
+              Modo Organizador (ADM) · Só acompanhando a sala em tempo real (sem controlar nenhum time).
+            </span>
+            {activeRoom.inviteCode && (
+              <span className="font-mono bg-amber-200/70 px-2.5 py-1 rounded-lg">
+                Código: {activeRoom.inviteCode}
+              </span>
+            )}
+          </div>
+        )}
         {isAuctionLocked ? (
           <AuctionView
             room={activeRoom}
             userClub={userClub}
             currentUid={firebaseUser?.uid}
+            isSpectator={isOnlineSpectator}
             onUpdateRoom={updateActiveRoom}
             onFinalizeAuction={handleFinalizeAuction}
             onBack={() => setSubView('NONE')}
@@ -2675,7 +3142,7 @@ function CopaManagerApp() {
             homeClub={liveHome}
             awayClub={liveAway}
             durationMinutes={activeRoom.matchDurationMinutes}
-            userClubId={userClub.id}
+            userClubId={isOnlineSpectator ? '__SPECTATOR__' : userClub.id}
             isKnockout={Boolean(
               liveFixture.isKnockout || activeRoom.format === 'MATA_MATA'
             )}
@@ -2713,6 +3180,7 @@ function CopaManagerApp() {
             room={activeRoom}
             userClub={userClub}
             currentUid={firebaseUser?.uid}
+            isSpectator={isOnlineSpectator}
             onUpdateRoom={updateActiveRoom}
             onFinalizeAuction={handleFinalizeAuction}
             onBack={() => setSubView('NONE')}
@@ -2730,8 +3198,9 @@ function CopaManagerApp() {
             onAdvanceKnockout={handleAdvanceLibKnockout}
             onPlayKnockoutMatch={handleOpenLibMatch}
             onOpenDraw={() => {
-              if (state.libertadores.drawCeremony) {
-                setManualDrawCeremony(state.libertadores.drawCeremony);
+              const dc = state.libertadores.drawCeremony;
+              if (dc && dc.mode === 'GROUPS' && (dc.groupsDraw?.length ?? 0) > 0) {
+                setManualDrawCeremony(dc);
               }
             }}
             onBack={() => setSubView('NONE')}
@@ -2766,7 +3235,13 @@ function CopaManagerApp() {
             onBack={() => setSubView('NONE')}
           />
         ) : subView === 'ADMIN_DONO' && isAdmin ? (
-          <AdminOwnerView
+          <AdminDashboardView
+            authUser={firebaseUser}
+            userDisplayName={state.userProfile.name || 'Administrador'}
+            userCode={
+              state.userProfile.userCode ||
+              generateUserCode(state.userProfile.name || 'Administrador')
+            }
             rooms={state.rooms}
             adminSettings={state.adminSettings}
             libertadores={state.libertadores}
@@ -2785,6 +3260,12 @@ function CopaManagerApp() {
               });
             }}
             onAddUserToRoom={handleAddUserToRoom}
+            onSpectateRoom={handleAdminSpectateRoom}
+            onRoomCreatedInAdmin={(created) => {
+              setHostedRooms((prev) =>
+                prev.some((r) => r.roomId === created.roomId) ? prev : [created, ...prev]
+              );
+            }}
             onResetCycle={() => {
               const fresh = createFreshState(
                 { ...state.userProfile, isOwner: isAdmin, email: undefined },
@@ -2811,8 +3292,9 @@ function CopaManagerApp() {
               onAdvanceKnockout={handleAdvanceLibKnockout}
               onPlayKnockoutMatch={handleOpenLibMatch}
               onOpenDraw={() => {
-                if (state.libertadores.drawCeremony) {
-                  setManualDrawCeremony(state.libertadores.drawCeremony);
+                const dc = state.libertadores.drawCeremony;
+                if (dc && dc.mode === 'GROUPS' && (dc.groupsDraw?.length ?? 0) > 0) {
+                  setManualDrawCeremony(dc);
                 }
               }}
               onBack={() => setSubView('NONE')}
@@ -3150,6 +3632,35 @@ function CopaManagerApp() {
                 type="button"
                 onClick={() => {
                   setMoreOpen(false);
+                  setPhonePromptEditing(true);
+                  setPhonePromptOpen(true);
+                }}
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200/80 hover:bg-slate-50 text-left"
+              >
+                <Phone className="w-5 h-5 text-emerald-700 shrink-0" />
+                <span className="text-sm font-bold text-slate-900">
+                  {userPhone ? `Meu WhatsApp (${userPhone})` : 'Cadastrar meu WhatsApp'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setFeedbackOpen(true);
+                }}
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-amber-200/80 bg-amber-50/40 hover:bg-amber-50 text-left"
+              >
+                <Bug className="w-5 h-5 text-amber-600 shrink-0" />
+                <span className="text-sm font-bold text-slate-900">
+                  Bugs, Problemas &amp; Feedback
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
                   setFlowStage('LOBBY');
                 }}
                 className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200/80 hover:bg-slate-50 text-left"
@@ -3270,15 +3781,21 @@ function CopaManagerApp() {
         onClose={() => setDemoOpen(false)}
       />
 
+      {phoneAndFeedbackModals}
+
       {(() => {
         const autoLibDraw =
           state.libertadores.active &&
-          state.libertadores.drawCeremony &&
+          state.libertadores.phase === 'GROUPS' &&
+          state.libertadores.drawCeremony?.mode === 'GROUPS' &&
+          (state.libertadores.drawCeremony.groupsDraw?.length ?? 0) > 0 &&
           !seenDrawIds.includes(state.libertadores.drawCeremony.id)
             ? state.libertadores.drawCeremony
             : null;
         const canAutoShowDraw =
           !demoOpen &&
+          !phonePromptOpen &&
+          !feedbackOpen &&
           subView !== 'LEILAO' &&
           subView !== 'PARTIDA_25D' &&
           !libQualifyPrompt;

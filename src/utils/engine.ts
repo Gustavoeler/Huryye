@@ -471,6 +471,21 @@ export function hydrateRoomForViewer(room: Room, viewerUid?: string): Room {
   };
 }
 
+/**
+ * Returns the UID responsible for advancing live timers/bots/settlements in an online room.
+ * If the room creator/admin is playing in the room, they are the driver.
+ * If the creator/admin created the room as organizer-only (not playing), the first human player drives.
+ */
+export function getOnlineRoomDriverUid(room: Pick<Room, 'hostUid' | 'clubs'>): string | undefined {
+  const humanOwnerUids = room.clubs
+    .map((c) => c.ownerUid)
+    .filter((u): u is string => Boolean(u));
+  if (room.hostUid && humanOwnerUids.includes(room.hostUid)) {
+    return room.hostUid;
+  }
+  return humanOwnerUids[0] ?? room.hostUid;
+}
+
 export function hydrateLibertadoresForViewer(
   lib: LibertadoresState,
   viewerUid?: string
@@ -2373,13 +2388,29 @@ export function buildLibertadoresFromRooms(
     }
   });
 
-  const libInitialDraw = createDrawCeremonyForLibMatches({
+  const groupsDraw = groups.map((grp) => ({
+    groupName: grp.name,
+    entries: grp.entries.map((e, slotIdx) => ({
+      clubId: e.clubId,
+      shortName: e.shortName,
+      sigla: e.sigla,
+      identity: e.identity,
+      ovr: e.ovr,
+      roomOrigin: e.roomOrigin,
+      potIndex: slotIdx + 1,
+    })),
+  }));
+
+  const libInitialDraw: DrawCeremonyState = {
     id: `draw-lib-groups-${Date.now()}`,
-    title: 'Sorteio Oficial · Copa Libertadora',
-    subtitle: '24 classificados divididos em 6 grupos — confira os confrontos de estreia!',
-    competitionLabel: 'Copa Libertadora · Fase de Grupos',
-    matches: groupMatches.filter((m) => (m.round ?? 1) === 1),
-  });
+    mode: 'GROUPS',
+    title: 'Sorteio da Fase de Grupos · Copa Libertadora',
+    subtitle: '24 clubes distribuídos ao vivo nas 6 tabelas (Grupo A ao Grupo F).',
+    competitionLabel: 'Fase de Grupos',
+    startedAt: Date.now(),
+    pairs: [],
+    groupsDraw,
+  };
 
   return {
     libertadores: {
@@ -2496,13 +2527,7 @@ export function simulateLibertadoresGroups(
     groups: sortedGroups,
     groupMatches: simulatedMatches,
     knockoutMatches,
-    drawCeremony: createDrawCeremonyForLibMatches({
-      id: `draw-lib-playoff16-${Date.now()}`,
-      title: 'Sorteio Oficial · Oitavas da Libertadora',
-      subtitle: 'Os 16 melhores avançam ao mata-mata decisivo!',
-      competitionLabel: 'Copa Libertadora · Oitavas',
-      matches: knockoutMatches,
-    }),
+    drawCeremony: state.drawCeremony?.mode === 'GROUPS' ? state.drawCeremony : undefined,
   };
 }
 
@@ -2671,24 +2696,12 @@ export function advanceLibertadoresKnockout(
     });
   }
 
-  const stageNames: Record<string, string> = {
-    QUARTAS: 'Quartas de Final',
-    SEMI: 'Semifinais',
-    FINAL: 'Grande Final',
-  };
-
   return {
     ...state,
     phase: nextStage,
     nextTickAt: Date.now() + 90_000,
     knockoutMatches: [...updatedKnockout, ...nextMatches],
-    drawCeremony: createDrawCeremonyForLibMatches({
-      id: `draw-lib-${nextStage.toLowerCase()}-${Date.now()}`,
-      title: `Sorteio Oficial · ${stageNames[nextStage] || nextStage}`,
-      subtitle: 'Confira os confrontos definidos na sede da Copa Libertadora!',
-      competitionLabel: `Copa Libertadora · ${stageNames[nextStage] || nextStage}`,
-      matches: nextMatches,
-    }),
+    drawCeremony: state.drawCeremony?.mode === 'GROUPS' ? state.drawCeremony : undefined,
   };
 }
 

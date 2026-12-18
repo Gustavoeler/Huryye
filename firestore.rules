@@ -33,11 +33,8 @@ service cloud.firestore {
     }
 
     function isVerifiedAdmin() {
-      return isEmailVerified() && (
-        request.auth.token.email.lower() == 'guhzin75@gmail.com'
-        || request.auth.token.email.lower() == 'copamaneger8@gmail.com'
-        || request.auth.token.email.lower() == 'coupamaneger@gmail.com'
-      );
+      return isEmailVerified()
+        && request.auth.token.email.lower() == 'guhzin75@gmail.com';
     }
 
     // --- ENTITY VALIDATION BLUEPRINTS ---
@@ -86,10 +83,144 @@ service cloud.firestore {
 
     function isValidPrivateInfo(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'createdAt', 'updatedAt'])
         && isValidId(data.uid) && data.uid == userId
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerContact(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'userCode',
+          'email',
+          'phone',
+          'favoriteClubName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'userCode',
+          'email',
+          'phone',
+          'favoriteClubName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.userCode is string && data.userCode.size() >= 3 && data.userCode.size() <= 20
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 24
+        && data.phone.matches('^[0-9()\\s+\\-]+$')
+        && data.favoriteClubName is string && data.favoriteClubName.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedbackReport(data, reportId) {
+      return data.keys().hasAll([
+          'reportId',
+          'uid',
+          'userName',
+          'userCode',
+          'userPhone',
+          'category',
+          'title',
+          'description',
+          'screenContext',
+          'status',
+          'adminNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reportId',
+          'uid',
+          'userName',
+          'userCode',
+          'userPhone',
+          'category',
+          'title',
+          'description',
+          'screenContext',
+          'status',
+          'adminNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.reportId) && data.reportId == reportId
+        && isValidId(data.uid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 40
+        && data.userCode is string && data.userCode.size() >= 3 && data.userCode.size() <= 20
+        && data.userPhone is string && data.userPhone.size() <= 24
+        && data.category in ['BUG', 'FEEDBACK', 'PROBLEMA', 'SUGESTAO']
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 80
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1000
+        && data.screenContext is string && data.screenContext.size() <= 60
+        && data.status in ['ABERTO', 'EM_ANALISE', 'RESOLVIDO']
+        && data.adminNote is string && data.adminNote.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminPlayer(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'userCode',
+          'email',
+          'favoriteClubName',
+          'clubOvr',
+          'clubAvgAge',
+          'clubPlayersCount',
+          'clubBudgetM',
+          'activeRoomCode',
+          'activeRoomName',
+          'lastScreen',
+          'loginCount',
+          'firstLoginAt',
+          'lastLoginAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'userCode',
+          'email',
+          'favoriteClubName',
+          'clubOvr',
+          'clubAvgAge',
+          'clubPlayersCount',
+          'clubBudgetM',
+          'activeRoomCode',
+          'activeRoomName',
+          'lastScreen',
+          'loginCount',
+          'firstLoginAt',
+          'lastLoginAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.userCode is string && data.userCode.size() >= 1 && data.userCode.size() <= 20
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.favoriteClubName is string && data.favoriteClubName.size() <= 48
+        && data.clubOvr is number && data.clubOvr >= 0 && data.clubOvr <= 120
+        && data.clubAvgAge is number && data.clubAvgAge >= 0 && data.clubAvgAge <= 60
+        && data.clubPlayersCount is number && data.clubPlayersCount >= 0 && data.clubPlayersCount <= 80
+        && data.clubBudgetM is number && data.clubBudgetM >= -1000 && data.clubBudgetM <= 100000
+        && data.activeRoomCode is string && data.activeRoomCode.size() <= 16
+        && data.activeRoomName is string && data.activeRoomName.size() <= 48
+        && data.lastScreen is string && data.lastScreen.size() <= 40
+        && data.loginCount is number && data.loginCount >= 1 && data.loginCount <= 1000000
+        && data.firstLoginAt is timestamp
+        && data.lastLoginAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -127,6 +258,11 @@ service cloud.firestore {
           'maxPlayers',
           'startingBudgetM',
           'teamSize',
+          'hostIsPlaying',
+          'eventId',
+          'eventRoomNumber',
+          'championsFormat',
+          'isPrizeEvent',
           'memberCount',
           'memberUids',
           'status',
@@ -147,12 +283,141 @@ service cloud.firestore {
         && data.maxPlayers is number && data.maxPlayers >= 2 && data.maxPlayers <= 12
         && (!('startingBudgetM' in data) || (data.startingBudgetM is number && data.startingBudgetM >= 100 && data.startingBudgetM <= 2000))
         && (!('teamSize' in data) || data.teamSize in [5, 11])
-        && data.memberCount is number && data.memberCount >= 1 && data.memberCount <= data.maxPlayers
-        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12
-        && data.memberUids[0] is string
+        && (!('hostIsPlaying' in data) || data.hostIsPlaying is bool)
+        && (!('eventId' in data) || (data.eventId is string && data.eventId.size() <= 128))
+        && (!('eventRoomNumber' in data) || (data.eventRoomNumber is number && data.eventRoomNumber >= 1 && data.eventRoomNumber <= 6))
+        && (!('championsFormat' in data) || data.championsFormat in ['GROUPS_AND_KNOCKOUT', 'KNOCKOUT_ONLY'])
+        && (!('isPrizeEvent' in data) || data.isPrizeEvent is bool)
+        && data.memberCount is number && data.memberCount >= 0 && data.memberCount <= data.maxPlayers
+        && data.memberUids is list && data.memberUids.size() <= 12
         && data.memberUids.size() == data.memberCount
         && data.status in ['LOBBY', 'AUCTION', 'IN_PROGRESS', 'FINISHED']
         && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrizeEvent(data, eventId) {
+      return data.keys().hasAll([
+          'eventId',
+          'name',
+          'prizeText',
+          'roomCount',
+          'championsFormat',
+          'championsStageLabel',
+          'qualifiedPerRoom',
+          'totalQualified',
+          'roomIds',
+          'roomCodes',
+          'competition',
+          'format',
+          'scheduleMode',
+          'matchDurationMinutes',
+          'marketRule',
+          'maxPlayers',
+          'startingBudgetM',
+          'teamSize',
+          'isPublic',
+          'hostUid',
+          'hostName',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'eventId',
+          'name',
+          'prizeText',
+          'roomCount',
+          'championsFormat',
+          'championsStageLabel',
+          'qualifiedPerRoom',
+          'totalQualified',
+          'roomIds',
+          'roomCodes',
+          'competition',
+          'format',
+          'scheduleMode',
+          'matchDurationMinutes',
+          'marketRule',
+          'maxPlayers',
+          'startingBudgetM',
+          'teamSize',
+          'isPublic',
+          'hostUid',
+          'hostName',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.eventId) && data.eventId == eventId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.prizeText is string && data.prizeText.size() <= 40
+        && data.roomCount is number && data.roomCount >= 1 && data.roomCount <= 6
+        && data.championsFormat in ['GROUPS_AND_KNOCKOUT', 'KNOCKOUT_ONLY']
+        && data.championsStageLabel is string && data.championsStageLabel.size() >= 1 && data.championsStageLabel.size() <= 80
+        && data.qualifiedPerRoom is number && data.qualifiedPerRoom == 4
+        && data.totalQualified is number && data.totalQualified == data.roomCount * 4
+        && data.roomIds is list && data.roomIds.size() == data.roomCount && data.roomIds.size() <= 6
+        && data.roomCodes is list && data.roomCodes.size() == data.roomCount && data.roomCodes.size() <= 6
+        && data.competition == 'BRASILEIRAO'
+        && data.format in ['PONTOS_CORRIDOS', 'MATA_MATA', 'PONTOS_CORRIDOS_G4_MATA_MATA']
+        && data.scheduleMode in ['FIXED_TIMES', 'TRAINING_3MIN']
+        && data.matchDurationMinutes in [3, 5, 10]
+        && data.marketRule in ['EVERY_3_ROUNDS_20_TO_09', 'ALWAYS_OPEN']
+        && data.maxPlayers is number && data.maxPlayers >= 2 && data.maxPlayers <= 12
+        && data.startingBudgetM is number && data.startingBudgetM >= 100 && data.startingBudgetM <= 2000
+        && data.teamSize in [5, 11]
+        && data.isPublic is bool
+        && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40
+        && data.status in ['ACTIVE', 'CHAMPIONS', 'FINISHED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerRegistration(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'age',
+          'whatsapp',
+          'instagram',
+          'email',
+          'userCode',
+          'roomId',
+          'roomName',
+          'inviteCode',
+          'eventId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'age',
+          'whatsapp',
+          'instagram',
+          'email',
+          'userCode',
+          'roomId',
+          'roomName',
+          'inviteCode',
+          'eventId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60
+        && data.age is number && data.age >= 10 && data.age <= 99
+        && data.whatsapp is string && data.whatsapp.size() >= 8 && data.whatsapp.size() <= 24
+        && data.instagram is string && data.instagram.size() >= 2 && data.instagram.size() <= 40
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.userCode is string && data.userCode.size() >= 1 && data.userCode.size() <= 20
+        && data.roomId is string && data.roomId.size() <= 16
+        && data.roomName is string && data.roomName.size() <= 48
+        && data.inviteCode is string && data.inviteCode.size() <= 16
+        && data.eventId is string && data.eventId.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -402,9 +667,178 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt']);
         allow delete: if false;
       }
+    }
+
+    // Isolated Player Phone/WhatsApp Contacts (owner write/get, verified admin get/list/delete)
+    match /playerContacts/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && (isOwner(userId) || isVerifiedAdmin());
+      allow list: if isSignedIn() && isVerifiedAdmin();
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerContact(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerContact(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'userCode',
+          'email',
+          'phone',
+          'favoriteClubName',
+          'updatedAt'
+        ]);
+      allow delete: if isEmailVerified()
+        && isValidId(userId)
+        && isVerifiedAdmin();
+    }
+
+    // Admin Player Login & Club Snapshot Directory (owner write/get, verified admin get/list/delete)
+    match /adminPlayers/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && (isOwner(userId) || isVerifiedAdmin());
+      allow list: if isSignedIn() && isVerifiedAdmin();
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidAdminPlayer(incoming(), userId)
+        && incoming().loginCount == 1
+        && incoming().firstLoginAt == request.time
+        && incoming().lastLoginAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidAdminPlayer(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().firstLoginAt == existing().firstLoginAt
+        && incoming().loginCount >= existing().loginCount
+        && incoming().loginCount <= existing().loginCount + 1
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'userCode',
+          'email',
+          'favoriteClubName',
+          'clubOvr',
+          'clubAvgAge',
+          'clubPlayersCount',
+          'clubBudgetM',
+          'activeRoomCode',
+          'activeRoomName',
+          'lastScreen',
+          'loginCount',
+          'lastLoginAt',
+          'updatedAt'
+        ]);
+      allow delete: if isEmailVerified()
+        && isValidId(userId)
+        && isVerifiedAdmin();
+    }
+
+    // Prize Tournament Events (1..6 Brasileirão rooms -> Champions)
+    match /prizeEvents/{eventId} {
+      allow get, list: if isSignedIn();
+      allow create: if isEmailVerified()
+        && isValidId(eventId)
+        && isVerifiedAdmin()
+        && isValidPrizeEvent(incoming(), eventId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(eventId)
+        && isVerifiedAdmin()
+        && isValidPrizeEvent(incoming(), eventId)
+        && incoming().eventId == existing().eventId
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isEmailVerified()
+        && isValidId(eventId)
+        && isVerifiedAdmin();
+    }
+
+    // Player Event/Room Registration Spreadsheet (owner write/get, verified admin get/list/delete)
+    match /playerRegistrations/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && (isOwner(userId) || isVerifiedAdmin());
+      allow list: if isSignedIn() && isVerifiedAdmin();
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerRegistration(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerRegistration(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'age',
+          'whatsapp',
+          'instagram',
+          'email',
+          'userCode',
+          'roomId',
+          'roomName',
+          'inviteCode',
+          'eventId',
+          'updatedAt'
+        ]);
+      allow delete: if isEmailVerified()
+        && isValidId(userId)
+        && isVerifiedAdmin();
+    }
+
+    // Bugs, Problems, Feedback & Suggestions (owner create/read, verified admin triage/delete)
+    match /feedbackReports/{reportId} {
+      allow get: if isSignedIn()
+        && isValidId(reportId)
+        && (existing().uid == request.auth.uid || isVerifiedAdmin());
+      allow list: if isSignedIn()
+        && (existing().uid == request.auth.uid || isVerifiedAdmin());
+      allow create: if isEmailVerified()
+        && isValidId(reportId)
+        && isValidFeedbackReport(incoming(), reportId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'ABERTO'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(reportId)
+        && isVerifiedAdmin()
+        && isValidFeedbackReport(incoming(), reportId)
+        && incoming().reportId == existing().reportId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'adminNote',
+          'updatedAt'
+        ]);
+      allow delete: if isEmailVerified()
+        && isValidId(reportId)
+        && isVerifiedAdmin();
     }
 
     // Multiplayer Rooms & Master-Gated Members
@@ -413,18 +847,30 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         existing().isPublic == true
         || request.auth.uid in existing().memberUids
+        || existing().hostUid == request.auth.uid
         || isVerifiedAdmin()
       );
       allow create: if isEmailVerified()
         && isValidId(roomId)
         && isValidRoom(incoming(), roomId)
         && incoming().hostUid == request.auth.uid
-        && incoming().memberCount == 1
-        && incoming().memberUids.size() == 1
-        && incoming().memberUids[0] == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && existsAfter(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid));
+        && (
+          (
+            (!('hostIsPlaying' in incoming()) || incoming().hostIsPlaying == true)
+            && incoming().memberCount == 1
+            && incoming().memberUids.size() == 1
+            && incoming().memberUids[0] == request.auth.uid
+            && existsAfter(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid))
+          )
+          || (
+            isVerifiedAdmin()
+            && incoming().hostIsPlaying == false
+            && incoming().memberCount == 0
+            && incoming().memberUids.size() == 0
+          )
+        );
 
       allow update: if isEmailVerified()
         && isValidId(roomId)
@@ -439,6 +885,13 @@ service cloud.firestore {
             existing().hostUid == request.auth.uid
             && existing().status != 'FINISHED'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'isPublic', 'name'])
+          )
+          || (
+            ('hostIsPlaying' in existing())
+            && existing().hostIsPlaying == false
+            && existing().status != 'FINISHED'
+            && request.auth.uid in existing().memberUids
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           )
           || (
             existing().status != 'FINISHED'

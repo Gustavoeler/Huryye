@@ -9,9 +9,11 @@ import {
 import {
   Timestamp,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
+  getDocs,
   getFirestore,
   limit,
   onSnapshot,
@@ -24,18 +26,22 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
+  AdminPlayerDoc,
+  ChampionsFormat,
+  FeedbackCategory,
+  FeedbackReportDoc,
+  FeedbackStatus,
   MarketRule,
+  PlayerContactDoc,
+  PlayerRegistrationDoc,
+  PrizeEventDoc,
   RoomFormat,
   ScheduleMode,
   TeamSizeMode,
 } from '../types/game';
 
 export const ADMIN_EMAIL = 'guhzin75@gmail.com';
-export const ADMIN_EMAILS = [
-  'guhzin75@gmail.com',
-  'copamaneger8@gmail.com',
-  'coupamaneger@gmail.com',
-];
+export const ADMIN_EMAILS = ['guhzin75@gmail.com'];
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -231,6 +237,11 @@ export interface RemoteRoomDoc {
   maxPlayers: number;
   startingBudgetM?: number;
   teamSize?: TeamSizeMode;
+  hostIsPlaying?: boolean;
+  eventId?: string;
+  eventRoomNumber?: number;
+  championsFormat?: ChampionsFormat;
+  isPrizeEvent?: boolean;
   memberCount: number;
   memberUids: string[];
   status: 'LOBBY' | 'AUCTION' | 'IN_PROGRESS' | 'FINISHED';
@@ -375,7 +386,12 @@ export interface CreateRemoteRoomParams {
   maxPlayers: number;
   startingBudgetM?: number;
   teamSize?: TeamSizeMode;
+  hostIsPlaying?: boolean;
   isPublic: boolean;
+  eventId?: string;
+  eventRoomNumber?: number;
+  championsFormat?: ChampionsFormat;
+  isPrizeEvent?: boolean;
 }
 
 export async function createMultiplayerRoom(
@@ -402,6 +418,7 @@ export async function createMultiplayerRoom(
   const maxPlayers = Math.max(2, Math.min(12, Math.round(params.maxPlayers || 12)));
   const startingBudgetM = Math.max(100, Math.min(2000, Math.round(params.startingBudgetM ?? 500)));
   const teamSize: TeamSizeMode = params.teamSize === 5 ? 5 : 11;
+  const hostIsPlaying = params.hostIsPlaying === false && isVerifiedAdminUser(user) ? false : true;
 
   const roomPayload: RemoteRoomDoc = {
     roomId: inviteCode,
@@ -417,32 +434,39 @@ export async function createMultiplayerRoom(
     maxPlayers,
     startingBudgetM,
     teamSize,
-    memberCount: 1,
-    memberUids: [user.uid],
+    hostIsPlaying,
+    ...(params.eventId ? { eventId: params.eventId } : {}),
+    ...(params.eventRoomNumber ? { eventRoomNumber: params.eventRoomNumber } : {}),
+    ...(params.championsFormat ? { championsFormat: params.championsFormat } : {}),
+    ...(typeof params.isPrizeEvent === 'boolean' ? { isPrizeEvent: params.isPrizeEvent } : {}),
+    memberCount: hostIsPlaying ? 1 : 0,
+    memberUids: hostIsPlaying ? [user.uid] : [],
     status: 'LOBBY',
     isPublic: params.isPublic,
   };
 
   const roomRef = doc(db, 'rooms', inviteCode);
-  const memberRef = doc(db, 'rooms', inviteCode, 'members', user.uid);
   const batch = writeBatch(db);
   batch.set(roomRef, {
     ...roomPayload,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  batch.set(memberRef, {
-    uid: user.uid,
-    displayName: safeHost,
-    userCode: safeCode,
-    clubFullName: 'A Definir',
-    clubShortName: 'A DEFINIR',
-    clubSigla: 'NEW',
-    primaryColor: '#059669',
-    readyForAuction: false,
-    joinedAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  if (hostIsPlaying) {
+    const memberRef = doc(db, 'rooms', inviteCode, 'members', user.uid);
+    batch.set(memberRef, {
+      uid: user.uid,
+      displayName: safeHost,
+      userCode: safeCode,
+      clubFullName: 'A Definir',
+      clubShortName: 'A DEFINIR',
+      clubSigla: 'NEW',
+      primaryColor: '#059669',
+      readyForAuction: false,
+      joinedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
 
   try {
     await batch.commit();
@@ -623,6 +647,29 @@ export function subscribeMyRooms(
   );
 }
 
+export function subscribeHostedRooms(
+  uid: string,
+  onData: (rooms: RemoteRoomDoc[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'rooms';
+  const q = query(
+    collection(db, path),
+    where('hostUid', '==', uid),
+    limit(20)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => d.data() as RemoteRoomDoc));
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
 export function subscribeRoomMembers(
   roomId: string,
   onData: (members: RemoteRoomMemberDoc[]) => void,
@@ -640,4 +687,796 @@ export function subscribeRoomMembers(
       else handleFirestoreError(error, OperationType.LIST, path);
     }
   );
+}
+
+// --- PLAYER CONTACTS (PHONE / WHATSAPP) ---
+
+export function extractPhoneDigits(raw: string): string {
+  return raw.replace(/\D/g, '').slice(0, 13);
+}
+
+export function formatBrazilianPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 11);
+  if (digits.length === 0) return '';
+  if (digits.length <= 2) return `(${digits}`;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  }
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7, 11)}`;
+}
+
+export function isValidBrazilianPhone(raw: string): boolean {
+  const digits = raw.replace(/\D/g, '');
+  return digits.length >= 10 && digits.length <= 13;
+}
+
+export function buildWhatsAppDirectUrl(phone: string): string | null {
+  let digits = phone.replace(/\D/g, '');
+  if (digits.length < 10) return null;
+  if (digits.length === 10 || digits.length === 11) {
+    digits = `55${digits}`;
+  }
+  return `https://wa.me/${digits}`;
+}
+
+export async function getMyPlayerContact(user: User): Promise<PlayerContactDoc | null> {
+  const path = `playerContacts/${user.uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'playerContacts', user.uid));
+    if (!snap.exists()) return null;
+    return snap.data() as PlayerContactDoc;
+  } catch (error) {
+    console.warn('Could not read own playerContact:', error);
+    return null;
+  }
+}
+
+export async function saveUserPhoneContact(
+  user: User,
+  params: {
+    displayName: string;
+    userCode: string;
+    phone: string;
+    favoriteClubName?: string;
+  }
+): Promise<PlayerContactDoc> {
+  const path = `playerContacts/${user.uid}`;
+  const formattedPhone = formatBrazilianPhone(params.phone).slice(0, 24);
+  if (!isValidBrazilianPhone(formattedPhone)) {
+    throw new Error('Informe um número válido com DDD (ex: (11) 99999-9999).');
+  }
+  const email = sanitizeString(user.email || `${user.uid}@copamanager.app`, 120, 'sem-email@copamanager.app');
+  const displayName = sanitizeString(params.displayName, 40, 'Técnico');
+  const userCode = sanitizeString(params.userCode, 20, `CM-${user.uid.slice(0, 6).toUpperCase()}`);
+  const favoriteClubName = (params.favoriteClubName || '').trim().slice(0, 40);
+
+  try {
+    const contactRef = doc(db, 'playerContacts', user.uid);
+    const existing = await getDoc(contactRef);
+    const payload = {
+      uid: user.uid,
+      displayName,
+      userCode,
+      email,
+      phone: formattedPhone,
+      favoriteClubName,
+      createdAt: existing.exists() ? existing.data().createdAt : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(contactRef, payload);
+
+    // Mirror phone into users/{uid}/private/info if it exists
+    try {
+      const privRef = doc(db, 'users', user.uid, 'private', 'info');
+      const privSnap = await getDoc(privRef);
+      if (privSnap.exists()) {
+        await updateDoc(privRef, {
+          email,
+          phone: formattedPhone,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch {
+      // Non-blocking secondary mirror
+    }
+
+    return {
+      uid: user.uid,
+      displayName,
+      userCode,
+      email,
+      phone: formattedPhone,
+      favoriteClubName,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchPlayerContacts(): Promise<PlayerContactDoc[]> {
+  const path = 'playerContacts';
+  try {
+    const q = query(collection(db, path), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as PlayerContactDoc)
+      .sort((a, b) => {
+        const ta =
+          a.updatedAt instanceof Timestamp
+            ? a.updatedAt.toMillis()
+            : 0;
+        const tb =
+          b.updatedAt instanceof Timestamp
+            ? b.updatedAt.toMillis()
+            : 0;
+        return tb - ta;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+// --- BUGS, PROBLEMS, FEEDBACK & SUGGESTIONS ---
+
+function makeReportId(uid: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `fb_${Date.now().toString(36)}_${uid.slice(0, 6)}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+export async function submitFeedbackReport(
+  user: User,
+  params: {
+    userName: string;
+    userCode: string;
+    userPhone?: string;
+    category: FeedbackCategory;
+    title: string;
+    description: string;
+    screenContext?: string;
+  }
+): Promise<FeedbackReportDoc> {
+  const reportId = makeReportId(user.uid);
+  const path = `feedbackReports/${reportId}`;
+  const title = params.title.trim().slice(0, 80);
+  const description = params.description.trim().slice(0, 1000);
+  if (title.length < 3) {
+    throw new Error('Escreva um título curto com pelo menos 3 caracteres.');
+  }
+  if (description.length < 5) {
+    throw new Error('Descreva o bug, problema ou feedback com pelo menos 5 caracteres.');
+  }
+
+  const userName = sanitizeString(params.userName, 40, 'Técnico');
+  const userCode = sanitizeString(params.userCode, 20, `CM-${user.uid.slice(0, 6).toUpperCase()}`);
+  const userPhone = (params.userPhone || '').trim().slice(0, 24);
+  const screenContext = (params.screenContext || '').trim().slice(0, 60);
+
+  const payload = {
+    reportId,
+    uid: user.uid,
+    userName,
+    userCode,
+    userPhone,
+    category: params.category,
+    title,
+    description,
+    screenContext,
+    status: 'ABERTO' as FeedbackStatus,
+    adminNote: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'feedbackReports', reportId), payload);
+    return {
+      ...payload,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchFeedbackReports(
+  user: User,
+  isAdmin: boolean
+): Promise<FeedbackReportDoc[]> {
+  const path = 'feedbackReports';
+  try {
+    const q = isAdmin
+      ? query(collection(db, path), limit(200))
+      : query(collection(db, path), where('uid', '==', user.uid), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as FeedbackReportDoc)
+      .sort((a, b) => {
+        const ta = a.createdAt instanceof Timestamp ? a.createdAt.toMillis() : 0;
+        const tb = b.createdAt instanceof Timestamp ? b.createdAt.toMillis() : 0;
+        return tb - ta;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateFeedbackReportStatus(
+  reportId: string,
+  status: FeedbackStatus,
+  adminNote: string
+): Promise<void> {
+  const path = `feedbackReports/${reportId}`;
+  try {
+    await updateDoc(doc(db, 'feedbackReports', reportId), {
+      status,
+      adminNote: adminNote.trim().slice(0, 300),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteFeedbackReport(reportId: string): Promise<void> {
+  const path = `feedbackReports/${reportId}`;
+  try {
+    await deleteDoc(doc(db, 'feedbackReports', reportId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- ADMIN PLAYERS DIRECTORY & LOGIN HISTORY ---
+
+export interface AdminPlayerSessionPayload {
+  displayName: string;
+  userCode: string;
+  favoriteClubName?: string;
+  clubOvr?: number;
+  clubAvgAge?: number;
+  clubPlayersCount?: number;
+  clubBudgetM?: number;
+  activeRoomCode?: string;
+  activeRoomName?: string;
+  lastScreen?: string;
+}
+
+function clampNum(val: number | undefined, min: number, max: number, fallback = 0): number {
+  const n = typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+  return Math.max(min, Math.min(max, Math.round(n * 10) / 10));
+}
+
+export async function recordAdminPlayerLogin(
+  user: User,
+  params: AdminPlayerSessionPayload
+): Promise<void> {
+  if (!user.emailVerified) return;
+  const ref = doc(db, 'adminPlayers', user.uid);
+  const email = sanitizeString(user.email || `${user.uid}@copamanager.app`, 120, 'sem-email@copamanager.app');
+  const displayName = sanitizeString(params.displayName, 40, 'Técnico');
+  const userCode = sanitizeString(params.userCode, 20, `CM-${user.uid.slice(0, 6).toUpperCase()}`);
+  const favoriteClubName = (params.favoriteClubName || '').trim().slice(0, 48);
+  const activeRoomCode = (params.activeRoomCode || '').trim().slice(0, 16);
+  const activeRoomName = (params.activeRoomName || '').trim().slice(0, 48);
+  const lastScreen = (params.lastScreen || 'LOBBY').trim().slice(0, 40);
+  const clubOvr = clampNum(params.clubOvr, 0, 120, 0);
+  const clubAvgAge = clampNum(params.clubAvgAge, 0, 60, 0);
+  const clubPlayersCount = Math.round(clampNum(params.clubPlayersCount, 0, 80, 0));
+  const clubBudgetM = clampNum(params.clubBudgetM, -1000, 100000, 0);
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid: user.uid,
+        displayName,
+        userCode,
+        email,
+        favoriteClubName,
+        clubOvr,
+        clubAvgAge,
+        clubPlayersCount,
+        clubBudgetM,
+        activeRoomCode,
+        activeRoomName,
+        lastScreen,
+        loginCount: 1,
+        firstLoginAt: serverTimestamp(),
+        lastLoginAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const prev = snap.data() as Partial<AdminPlayerDoc>;
+      const prevCount = typeof prev.loginCount === 'number' && prev.loginCount >= 1 ? Math.floor(prev.loginCount) : 1;
+      await updateDoc(ref, {
+        displayName,
+        userCode,
+        email,
+        favoriteClubName: favoriteClubName || prev.favoriteClubName || '',
+        clubOvr: clubOvr > 0 ? clubOvr : clampNum(prev.clubOvr, 0, 120, 0),
+        clubAvgAge: clubAvgAge > 0 ? clubAvgAge : clampNum(prev.clubAvgAge, 0, 60, 0),
+        clubPlayersCount: clubPlayersCount > 0 ? clubPlayersCount : Math.round(clampNum(prev.clubPlayersCount, 0, 80, 0)),
+        clubBudgetM: clubPlayersCount > 0 ? clubBudgetM : clampNum(prev.clubBudgetM, -1000, 100000, 0),
+        activeRoomCode: activeRoomCode || prev.activeRoomCode || '',
+        activeRoomName: activeRoomName || prev.activeRoomName || '',
+        lastScreen,
+        loginCount: Math.min(1000000, prevCount + 1),
+        lastLoginAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('Falha ao registrar sessão do jogador no painel ADM:', err);
+  }
+}
+
+export async function updateAdminPlayerSnapshot(
+  user: User,
+  params: AdminPlayerSessionPayload
+): Promise<void> {
+  if (!user.emailVerified) return;
+  const ref = doc(db, 'adminPlayers', user.uid);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await recordAdminPlayerLogin(user, params);
+      return;
+    }
+    const prev = snap.data() as Partial<AdminPlayerDoc>;
+    const prevCount = typeof prev.loginCount === 'number' && prev.loginCount >= 1 ? Math.floor(prev.loginCount) : 1;
+    await updateDoc(ref, {
+      displayName: sanitizeString(params.displayName, 40, prev.displayName || 'Técnico'),
+      userCode: sanitizeString(params.userCode, 20, prev.userCode || `CM-${user.uid.slice(0, 6).toUpperCase()}`),
+      email: sanitizeString(user.email || prev.email || `${user.uid}@copamanager.app`, 120, 'sem-email@copamanager.app'),
+      favoriteClubName: (params.favoriteClubName ?? prev.favoriteClubName ?? '').trim().slice(0, 48),
+      clubOvr: clampNum(params.clubOvr ?? prev.clubOvr, 0, 120, 0),
+      clubAvgAge: clampNum(params.clubAvgAge ?? prev.clubAvgAge, 0, 60, 0),
+      clubPlayersCount: Math.round(clampNum(params.clubPlayersCount ?? prev.clubPlayersCount, 0, 80, 0)),
+      clubBudgetM: clampNum(params.clubBudgetM ?? prev.clubBudgetM, -1000, 100000, 0),
+      activeRoomCode: (params.activeRoomCode ?? prev.activeRoomCode ?? '').trim().slice(0, 16),
+      activeRoomName: (params.activeRoomName ?? prev.activeRoomName ?? '').trim().slice(0, 48),
+      lastScreen: (params.lastScreen ?? prev.lastScreen ?? 'LOBBY').trim().slice(0, 40),
+      loginCount: prevCount,
+      lastLoginAt: prev.lastLoginAt || serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Falha ao atualizar snapshot do clube no painel ADM:', err);
+  }
+}
+
+export async function fetchAdminPlayers(): Promise<AdminPlayerDoc[]> {
+  const path = 'adminPlayers';
+  try {
+    const q = query(collection(db, path), limit(250));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as AdminPlayerDoc)
+      .sort((a, b) => {
+        const ta = a.lastLoginAt instanceof Timestamp ? a.lastLoginAt.toMillis() : 0;
+        const tb = b.lastLoginAt instanceof Timestamp ? b.lastLoginAt.toMillis() : 0;
+        return tb - ta;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchAllRoomsAdmin(): Promise<RemoteRoomDoc[]> {
+  const path = 'rooms';
+  try {
+    const q = query(collection(db, path), limit(120));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as RemoteRoomDoc)
+      .sort((a, b) => {
+        const ta = a.updatedAt instanceof Timestamp ? a.updatedAt.toMillis() : 0;
+        const tb = b.updatedAt instanceof Timestamp ? b.updatedAt.toMillis() : 0;
+        return tb - ta;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchRoomMembersAdmin(roomId: string): Promise<RemoteRoomMemberDoc[]> {
+  const path = `rooms/${roomId}/members`;
+  try {
+    const snap = await getDocs(collection(db, 'rooms', roomId, 'members'));
+    return snap.docs.map((d) => d.data() as RemoteRoomMemberDoc);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateRoomAdmin(
+  roomId: string,
+  patch: Partial<Pick<RemoteRoomDoc, 'status' | 'isPublic' | 'name'>>
+): Promise<void> {
+  const path = `rooms/${roomId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (patch.status) payload.status = patch.status;
+    if (typeof patch.isPublic === 'boolean') payload.isPublic = patch.isPublic;
+    if (typeof patch.name === 'string' && patch.name.trim().length > 0) {
+      payload.name = sanitizeString(patch.name, 48, 'Sala');
+    }
+    await updateDoc(doc(db, 'rooms', roomId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteRoomAdmin(roomId: string): Promise<void> {
+  const path = `rooms/${roomId}`;
+  try {
+    await deleteDoc(doc(db, 'rooms', roomId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- PRIZE EVENTS (1..6 BRASILEIRÃO ROOMS -> CHAMPIONS) ---
+
+export function computeChampionsPlan(roomCount: number): {
+  roomCount: number;
+  qualifiedPerRoom: number;
+  totalQualified: number;
+  championsFormat: ChampionsFormat;
+  championsStageLabel: string;
+  explanation: string;
+} {
+  const count = Math.max(1, Math.min(6, Math.round(roomCount || 6)));
+  const qualifiedPerRoom = 4;
+  const totalQualified = count * qualifiedPerRoom;
+
+  if (count === 6) {
+    return {
+      roomCount: 6,
+      qualifiedPerRoom,
+      totalQualified,
+      championsFormat: 'GROUPS_AND_KNOCKOUT',
+      championsStageLabel: 'Fase de Grupos (6 grupos de 4) → Mata-Mata',
+      explanation: '6 Brasileirões classificam os 4 melhores de cada sala (24 times). Na Champions: 6 grupos de 4 times e depois Mata-Mata até a Final.',
+    };
+  }
+  if (count === 5) {
+    return {
+      roomCount: 5,
+      qualifiedPerRoom,
+      totalQualified,
+      championsFormat: 'GROUPS_AND_KNOCKOUT',
+      championsStageLabel: 'Fase de Grupos (5 grupos de 4) → Mata-Mata',
+      explanation: '5 Brasileirões classificam 20 times (Top 4 de cada sala). Como há times suficientes, a Champions tem Fase de Grupos (5 grupos de 4) e depois Mata-Mata.',
+    };
+  }
+  if (count === 4) {
+    return {
+      roomCount: 4,
+      qualifiedPerRoom,
+      totalQualified,
+      championsFormat: 'GROUPS_AND_KNOCKOUT',
+      championsStageLabel: 'Fase de Grupos (4 grupos de 4) → Quartas → Final',
+      explanation: '4 Brasileirões classificam 16 times (Top 4 de cada sala). Na Champions: 4 grupos de 4 times e os 2 melhores de cada avançam para Quartas, Semi e Final.',
+    };
+  }
+  if (count === 3) {
+    return {
+      roomCount: 3,
+      qualifiedPerRoom,
+      totalQualified,
+      championsFormat: 'GROUPS_AND_KNOCKOUT',
+      championsStageLabel: 'Fase de Grupos (3 grupos de 4) → Mata-Mata',
+      explanation: '3 Brasileirões classificam 12 times (Top 4 de cada sala). Na Champions: 3 grupos de 4 times e os melhores avançam para o Mata-Mata até a Final.',
+    };
+  }
+  if (count === 2) {
+    return {
+      roomCount: 2,
+      qualifiedPerRoom,
+      totalQualified,
+      championsFormat: 'KNOCKOUT_ONLY',
+      championsStageLabel: 'Direto no Mata-Mata (Quartas → Semi → Final)',
+      explanation: '2 Brasileirões classificam 8 times (Top 4 de cada sala). Vai direto para o Mata-Mata da Champions começando nas Quartas de Final.',
+    };
+  }
+  return {
+    roomCount: 1,
+    qualifiedPerRoom,
+    totalQualified,
+    championsFormat: 'KNOCKOUT_ONLY',
+    championsStageLabel: 'Direto no Mata-Mata (Semifinal → Final)',
+    explanation: '1 Brasileirão classifica o G4 (4 melhores). Vai direto para o Mata-Mata da Champions com Semifinal e Final valendo o prêmio.',
+  };
+}
+
+export interface CreatePrizeEventParams {
+  name: string;
+  prizeText: string;
+  roomCount: 1 | 2 | 3 | 4 | 5 | 6;
+  format: RoomFormat;
+  scheduleMode: ScheduleMode;
+  matchDurationMinutes: 3 | 5 | 10;
+  marketRule: MarketRule;
+  maxPlayers: number;
+  startingBudgetM: number;
+  teamSize: TeamSizeMode;
+  isPublic: boolean;
+}
+
+export async function createPrizeEventWithRooms(
+  user: User,
+  displayName: string,
+  userCode: string,
+  params: CreatePrizeEventParams
+): Promise<{ event: PrizeEventDoc; rooms: RemoteRoomDoc[] }> {
+  if (!isVerifiedAdminUser(user)) {
+    throw new Error('Apenas guhzin75@gmail.com pode criar eventos oficiais com prêmio.');
+  }
+
+  const plan = computeChampionsPlan(params.roomCount);
+  const eventId = `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`.replace(/[^a-zA-Z0-9_-]/g, '');
+  const baseName = sanitizeString(params.name, 40, 'Copa Premiada');
+  const prizeText = (params.prizeText || '').trim().slice(0, 40);
+  const maxPlayers = Math.max(2, Math.min(12, Math.round(params.maxPlayers || 12)));
+  const startingBudgetM = Math.max(100, Math.min(2000, Math.round(params.startingBudgetM || 500)));
+  const teamSize: TeamSizeMode = params.teamSize === 5 ? 5 : 11;
+  const safeHost = sanitizeString(displayName, 40, 'Administrador');
+
+  const createdRooms: RemoteRoomDoc[] = [];
+  for (let i = 1; i <= plan.roomCount; i++) {
+    const roomName = sanitizeString(
+      plan.roomCount === 1 ? baseName : `${baseName} · Sala ${i}`,
+      48,
+      `Sala ${i}`
+    );
+    const room = await createMultiplayerRoom(user, safeHost, userCode, {
+      name: roomName,
+      competition: 'BRASILEIRAO',
+      format: params.format,
+      scheduleMode: params.scheduleMode,
+      matchDurationMinutes: params.matchDurationMinutes,
+      marketRule: params.marketRule,
+      maxPlayers,
+      startingBudgetM,
+      teamSize,
+      isPublic: params.isPublic,
+      hostIsPlaying: false,
+      eventId,
+      eventRoomNumber: i,
+      championsFormat: plan.championsFormat,
+      isPrizeEvent: true,
+    });
+    createdRooms.push(room);
+  }
+
+  const eventPayload: PrizeEventDoc = {
+    eventId,
+    name: sanitizeString(baseName, 60, 'Copa Premiada'),
+    prizeText,
+    roomCount: plan.roomCount,
+    championsFormat: plan.championsFormat,
+    championsStageLabel: plan.championsStageLabel.slice(0, 80),
+    qualifiedPerRoom: plan.qualifiedPerRoom,
+    totalQualified: plan.totalQualified,
+    roomIds: createdRooms.map((r) => r.roomId),
+    roomCodes: createdRooms.map((r) => r.inviteCode),
+    competition: 'BRASILEIRAO',
+    format: params.format,
+    scheduleMode: params.scheduleMode,
+    matchDurationMinutes: params.matchDurationMinutes,
+    marketRule: params.marketRule,
+    maxPlayers,
+    startingBudgetM,
+    teamSize,
+    isPublic: params.isPublic,
+    hostUid: user.uid,
+    hostName: safeHost,
+    status: 'ACTIVE',
+  };
+
+  try {
+    await setDoc(doc(db, 'prizeEvents', eventId), {
+      ...eventPayload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `prizeEvents/${eventId}`);
+  }
+
+  return {
+    event: {
+      ...eventPayload,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    },
+    rooms: createdRooms,
+  };
+}
+
+export async function fetchPrizeEventsAdmin(): Promise<PrizeEventDoc[]> {
+  const path = 'prizeEvents';
+  try {
+    const q = query(collection(db, path), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as PrizeEventDoc)
+      .sort((a, b) => {
+        const ta = a.createdAt instanceof Timestamp ? a.createdAt.toMillis() : 0;
+        const tb = b.createdAt instanceof Timestamp ? b.createdAt.toMillis() : 0;
+        return tb - ta;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function deletePrizeEventWithRooms(event: PrizeEventDoc): Promise<void> {
+  try {
+    await Promise.all(
+      (event.roomIds || []).map((rid) => deleteDoc(doc(db, 'rooms', rid)).catch(() => undefined))
+    );
+    await deleteDoc(doc(db, 'prizeEvents', event.eventId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `prizeEvents/${event.eventId}`);
+  }
+}
+
+// --- ROOM LOOKUP & PLAYER REGISTRATION SPREADSHEET ---
+
+export async function lookupRoomByCode(
+  user: User,
+  rawInviteCode: string
+): Promise<{ ok: true; room: RemoteRoomDoc; alreadyMember: boolean } | { ok: false; error: string }> {
+  const cleanCode = rawInviteCode
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (!/^[A-Z0-9]{6}$/.test(cleanCode)) {
+    return {
+      ok: false,
+      error: 'Informe um código de sala válido com 6 caracteres (letras e números).',
+    };
+  }
+  try {
+    const snap = await getDoc(doc(db, 'rooms', cleanCode));
+    if (!snap.exists()) {
+      return {
+        ok: false,
+        error: `Nenhuma sala encontrada com o código ${cleanCode}.`,
+      };
+    }
+    const roomData = snap.data() as RemoteRoomDoc;
+    const alreadyMember = roomData.memberUids.includes(user.uid);
+    if (!alreadyMember && roomData.status === 'FINISHED') {
+      return { ok: false, error: 'Esta sala já encerrou a temporada.' };
+    }
+    if (!alreadyMember && roomData.memberCount >= roomData.maxPlayers) {
+      return { ok: false, error: 'Esta sala já está lotada.' };
+    }
+    return { ok: true, room: roomData, alreadyMember };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `rooms/${cleanCode}`);
+  }
+}
+
+export function normalizeInstagramHandle(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
+    .replace(/[/?#].*$/, '')
+    .replace(/\s+/g, '')
+    .replace(/^@+/, '');
+  if (!cleaned) return '';
+  return `@${cleaned.slice(0, 39)}`;
+}
+
+export function buildInstagramUrl(handle: string): string | null {
+  const user = handle.trim().replace(/^@+/, '').replace(/[^a-zA-Z0-9._]/g, '');
+  if (!user) return null;
+  return `https://instagram.com/${user}`;
+}
+
+export async function getMyPlayerRegistration(userId: string): Promise<PlayerRegistrationDoc | null> {
+  try {
+    const snap = await getDoc(doc(db, 'playerRegistrations', userId));
+    return snap.exists() ? (snap.data() as PlayerRegistrationDoc) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function savePlayerRegistration(
+  user: User,
+  params: {
+    displayName: string;
+    age: number;
+    whatsapp: string;
+    instagram: string;
+    userCode: string;
+    room: RemoteRoomDoc;
+  }
+): Promise<PlayerRegistrationDoc> {
+  const displayName = params.displayName.trim().slice(0, 60);
+  if (displayName.length < 2) {
+    throw new Error('Informe seu nome completo (pelo menos 2 letras).');
+  }
+  const age = Math.round(Number(params.age));
+  if (!Number.isFinite(age) || age < 10 || age > 99) {
+    throw new Error('Informe uma idade válida entre 10 e 99 anos.');
+  }
+  const formattedPhone = formatBrazilianPhone(params.whatsapp).slice(0, 24);
+  if (!isValidBrazilianPhone(formattedPhone)) {
+    throw new Error('Informe um WhatsApp válido com DDD (ex: (11) 99999-9999).');
+  }
+  const instagram = normalizeInstagramHandle(params.instagram);
+  if (instagram.length < 2) {
+    throw new Error('Informe seu @ do Instagram (ex: @seunome).');
+  }
+
+  const email = sanitizeString(user.email || `${user.uid}@copamanager.app`, 120, 'sem-email@copamanager.app');
+  const userCode = sanitizeString(params.userCode, 20, `CM-${user.uid.slice(0, 6).toUpperCase()}`);
+  const ref = doc(db, 'playerRegistrations', user.uid);
+  const path = `playerRegistrations/${user.uid}`;
+
+  try {
+    const existing = await getDoc(ref);
+    const payload = {
+      uid: user.uid,
+      displayName,
+      age,
+      whatsapp: formattedPhone,
+      instagram,
+      email,
+      userCode,
+      roomId: params.room.roomId.slice(0, 16),
+      roomName: params.room.name.slice(0, 48),
+      inviteCode: params.room.inviteCode.slice(0, 16),
+      eventId: (params.room.eventId || '').slice(0, 128),
+      createdAt: existing.exists() ? existing.data().createdAt : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, payload);
+
+    // Mirror WhatsApp into playerContacts so existing contact lists stay in sync
+    try {
+      await saveUserPhoneContact(user, {
+        displayName: displayName.slice(0, 40),
+        userCode,
+        phone: formattedPhone,
+      });
+    } catch {
+      // Non-blocking secondary mirror
+    }
+
+    return {
+      ...payload,
+      createdAt: existing.exists() ? existing.data().createdAt : Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchPlayerRegistrationsAdmin(): Promise<PlayerRegistrationDoc[]> {
+  const path = 'playerRegistrations';
+  try {
+    const q = query(collection(db, path), limit(250));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as PlayerRegistrationDoc)
+      .sort((a, b) => {
+        const ta = a.updatedAt instanceof Timestamp ? a.updatedAt.toMillis() : 0;
+        const tb = b.updatedAt instanceof Timestamp ? b.updatedAt.toMillis() : 0;
+        return tb - ta;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
 }

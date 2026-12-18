@@ -292,13 +292,30 @@ export interface DrawMatchPair {
   awayIdentity: ClubIdentity;
 }
 
+export interface DrawGroupSlot {
+  clubId: string;
+  shortName: string;
+  sigla: string;
+  identity: ClubIdentity;
+  ovr: number;
+  roomOrigin: number;
+  potIndex: number; // 1..4
+}
+
+export interface DrawGroupTable {
+  groupName: string; // 'Grupo A' .. 'Grupo F'
+  entries: DrawGroupSlot[];
+}
+
 export interface DrawCeremonyState {
   id: string;
+  mode?: 'GROUPS' | 'MATCHUPS';
   title: string;
   subtitle: string;
   competitionLabel: string;
   startedAt: number;
   pairs: DrawMatchPair[];
+  groupsDraw?: DrawGroupTable[];
 }
 
 export interface MatchEvent {
@@ -388,6 +405,7 @@ export interface AuctionState {
   cardLots: CardAuctionLot[];
   activeCardIndex: number;
   cardEndsAt?: number;
+  isStarted?: boolean;
 }
 
 export interface RoomMember {
@@ -403,6 +421,7 @@ export interface Room {
   id: string;
   onlineRoomId?: string;
   hostUid?: string;
+  hostIsPlaying?: boolean;
   syncVersion?: number;
   name: string;
   roomNumber?: number; // 1..6 for official Brasileirão rooms
@@ -543,6 +562,101 @@ export interface UserProfile {
   userCode: string; // e.g. CM-7429-BR
   isOwner: boolean;
   email?: string;
+  phone?: string;
+}
+
+export type FeedbackCategory = 'BUG' | 'FEEDBACK' | 'PROBLEMA' | 'SUGESTAO';
+export type FeedbackStatus = 'ABERTO' | 'EM_ANALISE' | 'RESOLVIDO';
+
+export interface PlayerContactDoc {
+  uid: string;
+  displayName: string;
+  userCode: string;
+  email: string;
+  phone: string;
+  favoriteClubName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AdminPlayerDoc {
+  uid: string;
+  displayName: string;
+  userCode: string;
+  email: string;
+  favoriteClubName: string;
+  clubOvr: number;
+  clubAvgAge: number;
+  clubPlayersCount: number;
+  clubBudgetM: number;
+  activeRoomCode: string;
+  activeRoomName: string;
+  lastScreen: string;
+  loginCount: number;
+  firstLoginAt?: unknown;
+  lastLoginAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type ChampionsFormat = 'GROUPS_AND_KNOCKOUT' | 'KNOCKOUT_ONLY';
+
+export interface PrizeEventDoc {
+  eventId: string;
+  name: string;
+  prizeText: string;
+  roomCount: number;
+  championsFormat: ChampionsFormat;
+  championsStageLabel: string;
+  qualifiedPerRoom: number;
+  totalQualified: number;
+  roomIds: string[];
+  roomCodes: string[];
+  competition: 'BRASILEIRAO';
+  format: RoomFormat;
+  scheduleMode: ScheduleMode;
+  matchDurationMinutes: 3 | 5 | 10;
+  marketRule: MarketRule;
+  maxPlayers: number;
+  startingBudgetM: number;
+  teamSize: TeamSizeMode;
+  isPublic: boolean;
+  hostUid: string;
+  hostName: string;
+  status: 'ACTIVE' | 'CHAMPIONS' | 'FINISHED';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PlayerRegistrationDoc {
+  uid: string;
+  displayName: string;
+  age: number;
+  whatsapp: string;
+  instagram: string;
+  email: string;
+  userCode: string;
+  roomId: string;
+  roomName: string;
+  inviteCode: string;
+  eventId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface FeedbackReportDoc {
+  reportId: string;
+  uid: string;
+  userName: string;
+  userCode: string;
+  userPhone: string;
+  category: FeedbackCategory;
+  title: string;
+  description: string;
+  screenContext: string;
+  status: FeedbackStatus;
+  adminNote: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface AdminSettings {

@@ -826,3 +826,28 @@ export function playDrawMatchLockFx(muted = false) {
   }
 }
 
+export function playDrawCountdownTickFx(isGo = false, muted = false) {
+  if (muted) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = isGo ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(isGo ? 880 : 520, t);
+    if (isGo) {
+      osc.frequency.exponentialRampToValueAtTime(1174.66, t + 0.14);
+    }
+    gain.gain.setValueAtTime(isGo ? 0.12 : 0.085, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + (isGo ? 0.28 : 0.12));
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + (isGo ? 0.3 : 0.14));
+  } catch {
+    // ignore
+  }
+}
+
+

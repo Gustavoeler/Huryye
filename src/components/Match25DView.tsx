@@ -2226,6 +2226,9 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                       setHomeAgreed2x(false);
                       homeAgreed2xRef.current = false;
                       if (!bothHumanOnline) setAwayAgreed2x(false);
+                      if (isOnlineRoom && isAuthorityMatch) {
+                        pushLiveAuthoritySnapshot(matchRef.current, true);
+                      }
                     }
                     setSpeedNotice('Pedido recusado. Segue em 1x.');
                   }}

@@ -111,6 +111,12 @@
           "minLength": 3,
           "maxLength": 120
         },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24,
+          "description": "Telefone/WhatsApp opcional salvo pelo técnico."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -121,6 +127,149 @@
         }
       },
       "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "PlayerContact": {
+      "title": "PlayerContact",
+      "description": "Contato/WhatsApp do jogador isolado para leitura exclusiva do próprio usuário e administradores.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "userCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 24,
+          "pattern": "^[0-9()\\s+\\-]+$"
+        },
+        "favoriteClubName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "userCode",
+        "email",
+        "phone",
+        "favoriteClubName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FeedbackReport": {
+      "title": "FeedbackReport",
+      "description": "Relatos de bugs, problemas, feedback e sugestões enviados pelos jogadores ao painel ADM.",
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "userCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20
+        },
+        "userPhone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "category": {
+          "type": "string",
+          "enum": ["BUG", "FEEDBACK", "PROBLEMA", "SUGESTAO"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1000
+        },
+        "screenContext": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ABERTO", "EM_ANALISE", "RESOLVIDO"]
+        },
+        "adminNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reportId",
+        "uid",
+        "userName",
+        "userCode",
+        "userPhone",
+        "category",
+        "title",
+        "description",
+        "screenContext",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "MultiplayerRoom": {
       "title": "MultiplayerRoom",
@@ -184,6 +333,10 @@
         "teamSize": {
           "type": "number",
           "description": "Jogadores em campo por time: 11 (10+1) ou 5 (4+1)."
+        },
+        "hostIsPlaying": {
+          "type": "boolean",
+          "description": "Indica se o criador/ADM participa como jogador (true) ou apenas cria e acompanha a sala (false)."
         },
         "memberCount": {
           "type": "number"
@@ -413,6 +566,113 @@
         "updatedByUid",
         "updatedAt"
       ]
+    },
+    "AdminPlayerRecord": {
+      "title": "AdminPlayerRecord",
+      "description": "Registro resumido de atividade e último login do jogador para acompanhamento no painel ADM.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "userCode": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "favoriteClubName": { "type": "string", "maxLength": 48 },
+        "clubOvr": { "type": "number" },
+        "clubAvgAge": { "type": "number" },
+        "clubPlayersCount": { "type": "number" },
+        "clubBudgetM": { "type": "number" },
+        "activeRoomCode": { "type": "string", "maxLength": 16 },
+        "activeRoomName": { "type": "string", "maxLength": 48 },
+        "lastScreen": { "type": "string", "maxLength": 40 },
+        "loginCount": { "type": "number" },
+        "firstLoginAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "userCode",
+        "email",
+        "favoriteClubName",
+        "clubOvr",
+        "clubAvgAge",
+        "clubPlayersCount",
+        "clubBudgetM",
+        "activeRoomCode",
+        "activeRoomName",
+        "lastScreen",
+        "loginCount",
+        "firstLoginAt",
+        "lastLoginAt",
+        "updatedAt"
+      ]
+    },
+    "PrizeEvent": {
+      "title": "PrizeEvent",
+      "description": "Circuito oficial com prêmio criado pelo ADM contendo de 1 a 6 salas de Brasileirão que classificam o G4 para a Champions.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "prizeText": { "type": "string", "maxLength": 40 },
+        "roomCount": { "type": "number" },
+        "championsFormat": { "type": "string", "enum": ["GROUPS_AND_KNOCKOUT", "KNOCKOUT_ONLY"] },
+        "championsStageLabel": { "type": "string", "maxLength": 80 },
+        "qualifiedPerRoom": { "type": "number" },
+        "totalQualified": { "type": "number" },
+        "roomIds": { "type": "array" },
+        "roomCodes": { "type": "array" },
+        "competition": { "type": "string", "enum": ["BRASILEIRAO"] },
+        "format": { "type": "string" },
+        "scheduleMode": { "type": "string" },
+        "matchDurationMinutes": { "type": "number" },
+        "marketRule": { "type": "string" },
+        "maxPlayers": { "type": "number" },
+        "startingBudgetM": { "type": "number" },
+        "teamSize": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["ACTIVE", "CHAMPIONS", "FINISHED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "eventId", "name", "prizeText", "roomCount", "championsFormat", "championsStageLabel",
+        "qualifiedPerRoom", "totalQualified", "roomIds", "roomCodes", "competition", "format",
+        "scheduleMode", "matchDurationMinutes", "marketRule", "maxPlayers", "startingBudgetM",
+        "teamSize", "isPublic", "hostUid", "hostName", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "PlayerRegistration": {
+      "title": "PlayerRegistration",
+      "description": "Planilha de inscrição do jogador preenchida ao entrar em uma sala com código (nome, idade, WhatsApp e Instagram).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "age": { "type": "number" },
+        "whatsapp": { "type": "string", "minLength": 8, "maxLength": 24 },
+        "instagram": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "userCode": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "roomId": { "type": "string", "maxLength": 16 },
+        "roomName": { "type": "string", "maxLength": 48 },
+        "inviteCode": { "type": "string", "maxLength": 16 },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "displayName", "age", "whatsapp", "instagram", "email", "userCode",
+        "roomId", "roomName", "inviteCode", "eventId", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -443,6 +703,26 @@
     "/rooms/{roomId}/liveMatches/{fixtureId}": {
       "schema": { "$ref": "#/entities/OnlineLiveMatchDoc" },
       "description": "Sincronização em tempo real de partidas 2.5D entre amigos sob o padrão Master Gate."
+    },
+    "/prizeEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/PrizeEvent" },
+      "description": "Eventos com prêmio (1 a 6 salas de Brasileirão -> Champions) gerenciados por guhzin75@gmail.com."
+    },
+    "/playerRegistrations/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerRegistration" },
+      "description": "Planilha de inscrição (nome, idade, WhatsApp, Instagram) isolada ao próprio usuário e ao ADM."
+    },
+    "/playerContacts/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerContact" },
+      "description": "Telefone/WhatsApp do técnico visível apenas para o próprio e administradores."
+    },
+    "/adminPlayers/{userId}": {
+      "schema": { "$ref": "#/entities/AdminPlayerRecord" },
+      "description": "Histórico resumido de último login e status do time de cada jogador para o painel ADM."
+    },
+    "/feedbackReports/{reportId}": {
+      "schema": { "$ref": "#/entities/FeedbackReport" },
+      "description": "Bugs, problemas, feedback e sugestões enviados pelos jogadores para triagem no painel ADM."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionProbe" },

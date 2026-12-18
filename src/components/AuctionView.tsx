@@ -22,6 +22,7 @@ import {
   autoSetLineup,
   createAuctionState,
   getAuctionBuyNowPriceM,
+  getOnlineRoomDriverUid,
   getRoomTeamSize,
   isHumanClub,
   resolveAuctionCardForBots,
@@ -35,6 +36,7 @@ interface AuctionViewProps {
   room: Room;
   userClub: Club;
   currentUid?: string;
+  isSpectator?: boolean;
   onUpdateRoom: (updater: (r: Room) => Room) => void;
   onFinalizeAuction: (draftForUser?: boolean) => void;
   onBack: () => void;
@@ -49,10 +51,10 @@ const AUCTION_LOCAL_CONFIG = {
 };
 
 const AUCTION_ONLINE_CONFIG = {
-  label: 'Online Sincronizado (2.2s)',
-  durationMs: 2200,
-  botInitialMs: 520,
-  botRetryMs: 260,
+  label: 'Online Sincronizado (3.5s)',
+  durationMs: 3500,
+  botInitialMs: 900,
+  botRetryMs: 450,
 };
 
 function getGroupOfPos(pos: string): 'GOL' | 'DEF' | 'MEI' | 'ATA' {
@@ -66,6 +68,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
   room,
   userClub,
   currentUid,
+  isSpectator = false,
   onUpdateRoom,
   onFinalizeAuction,
   onBack,
@@ -73,7 +76,8 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 }) => {
   const { auction } = room;
   const isOnlineRoom = Boolean(room.isMultiplayerFriendRoom);
-  const isOnlineHost = !isOnlineRoom || !room.hostUid || !currentUid || room.hostUid === currentUid;
+  const driverUid = isOnlineRoom ? getOnlineRoomDriverUid(room) : undefined;
+  const isOnlineDriver = !isOnlineRoom || !currentUid || driverUid === currentUid;
   const targetSize = getRoomTeamSize(room);
   const formationsList = getFormationsForTeamSize(targetSize);
   const noCardsResolvedYet =
@@ -169,16 +173,26 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
       return;
     }
 
-    if ((allHumansCompletedSquad || allLotsSettled) && isOnlineHost) {
-      hasAutoExitedRef.current = true;
-      onFinalizeAuctionRef.current(false);
+    if (allHumansCompletedSquad || allLotsSettled) {
+      if (isOnlineDriver) {
+        hasAutoExitedRef.current = true;
+        onFinalizeAuctionRef.current(false);
+        return;
+      }
+      const fallbackTimer = window.setTimeout(() => {
+        if (!roomRef.current.auction.finalized && !hasAutoExitedRef.current) {
+          hasAutoExitedRef.current = true;
+          onFinalizeAuctionRef.current(false);
+        }
+      }, 2500);
+      return () => window.clearTimeout(fallbackTimer);
     }
   }, [
     auction.finalized,
     userClub.players.length,
     targetSize,
     isOnlineRoom,
-    isOnlineHost,
+    isOnlineDriver,
     allHumansCompletedSquad,
     allLotsSettled,
   ]);
@@ -225,7 +239,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 
   // Self-heal if room loaded with empty cardLots or inactive flag while not finalized
   useEffect(() => {
-    if (auction.finalized) return;
+    if (auction.finalized || isSpectator || !isOnlineDriver) return;
     if (!auction.cardLots || auction.cardLots.length === 0 || !auction.isOpen) {
       onUpdateRoomRef.current((prev) => {
         if (prev.auction.finalized) return prev;
@@ -265,7 +279,8 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
       const r = roomRef.current;
       if (!r || r.auction.finalized) return;
       const online = Boolean(r.isMultiplayerFriendRoom);
-      const isDriver = !online || !r.hostUid || !currentUid || r.hostUid === currentUid;
+      const isDriver =
+        !online || !currentUid || getOnlineRoomDriverUid(r) === currentUid;
 
       if (!online && showTutorialRef.current) {
         const cfg = speedCfgRef.current;
@@ -307,6 +322,11 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
         cardDeadlineRef.current = nextDeadline;
         botReadyAtRef.current = now + cfg.botInitialMs;
         setRemainingMs(cfg.durationMs);
+        if (!currentCard.leadingClubId) {
+          setLastActivity(
+            `Ninguém deu lance em ${currentCard.player.shortName} — pulando automaticamente!`
+          );
+        }
 
         onUpdateRoomRef.current((prev) => {
           if (prev.auction.finalized) return prev;
@@ -433,6 +453,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 
   // Standard increment bid
   const placeCardBid = (cardId: string, incrementM: number) => {
+    if (isSpectator) return;
     if ((!isOnlineRoom && showTutorial) || userClub.players.length >= targetSize) return;
     const currentCard = auction.cardLots[auction.activeCardIndex];
     if (!currentCard || currentCard.id !== cardId || currentCard.resolved || auction.finalized) {
@@ -487,6 +508,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 
   // Instant Buyout: win the active card right now with zero countdown wait
   const buyNowActiveCard = (cardId: string, buyNowPriceM: number) => {
+    if (isOnlineRoom || isSpectator) return;
     if ((!isOnlineRoom && showTutorial) || userClub.players.length >= targetSize) return;
     const currentCard = auction.cardLots[auction.activeCardIndex];
     if (!currentCard || currentCard.id !== cardId || currentCard.resolved || auction.finalized) {
@@ -557,6 +579,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 
   // Smart Skip / Jump: settles skipped cards among bots so rivals still form real squads
   const fastForwardCards = (stopPredicate: (player: Player) => boolean, actionLabel: string) => {
+    if (isOnlineRoom || isSpectator) return;
     resetTimerNow();
     const snap = roomRef.current;
     let previewSkipped = 0;
@@ -634,6 +657,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
   };
 
   const handleFormationChange = (formation: FormationId) => {
+    if (isSpectator) return;
     onUpdateRoom((prev) => ({
       ...prev,
       clubs: prev.clubs.map((c) => {
@@ -885,6 +909,20 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
         </div>
       </div>
 
+      {isSpectator && (
+        <div className="px-4 py-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+            Modo Organizador (ADM) — apenas acompanhando o leilão em tempo real.
+          </span>
+          {room.inviteCode && (
+            <span className="font-mono bg-amber-200/70 px-2.5 py-1 rounded-lg text-amber-950">
+              Código: {room.inviteCode}
+            </span>
+          )}
+        </div>
+      )}
+
       {auctionBanner && (
         <div className="px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -928,7 +966,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                 Modo Completo (Todas as Cartas)
               </button>
             )}
-            {(!isOnlineRoom || auction.finalized || allLotsSettled || allHumansCompletedSquad) && (
+            {(!isOnlineRoom || auction.finalized) && (
               <button
                 type="button"
                 onClick={() => {
@@ -948,10 +986,10 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                   : 'Concluir (Completar c/ OVR 76)'}
               </button>
             )}
-            {isOnlineRoom && !auction.finalized && !allLotsSettled && !allHumansCompletedSquad && (
+            {isOnlineRoom && !auction.finalized && (
               <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold whitespace-nowrap">
                 <Clock className="w-3.5 h-3.5" />
-                Leilão online sincronizado (sem pular)
+                Leilão ao vivo · Sem pular ou encerrar antes
               </span>
             )}
           </div>
@@ -1129,7 +1167,12 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
               </div>
 
               {/* Bid & Instant Buyout Controls */}
-              {userClub.players.length >= targetSize ? (
+              {isSpectator ? (
+                <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-center text-xs font-bold text-amber-200 inline-flex items-center justify-center gap-2 w-full">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  Modo Organizador (ADM): acompanhando lances e compras ao vivo.
+                </div>
+              ) : userClub.players.length >= targetSize ? (
                 <div className="p-3.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-center text-xs font-bold text-emerald-200 inline-flex items-center justify-center gap-2 w-full">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   {isOnlineRoom
@@ -1173,22 +1216,24 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                     })}
                   </div>
 
-                  {/* Buy Now Instant Button */}
-                  <button
-                    type="button"
-                    disabled={
-                      (!isOnlineRoom && showTutorial) ||
-                      auction.finalized ||
-                      activeCard.resolved ||
-                      userClub.players.length >= targetSize ||
-                      userClub.budgetM < buyNowPriceM
-                    }
-                    onClick={() => buyNowActiveCard(activeCard.id, buyNowPriceM)}
-                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 border border-amber-300/40 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-                  >
-                    <Flame className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span>Arrematar Já (Sem Esperar): {formatMoneyM(buyNowPriceM)}</span>
-                  </button>
+                  {/* Buy Now Instant Button (solo mode only; online mode requires live head-to-head bidding) */}
+                  {!isOnlineRoom && (
+                    <button
+                      type="button"
+                      disabled={
+                        showTutorial ||
+                        auction.finalized ||
+                        activeCard.resolved ||
+                        userClub.players.length >= targetSize ||
+                        userClub.budgetM < buyNowPriceM
+                      }
+                      onClick={() => buyNowActiveCard(activeCard.id, buyNowPriceM)}
+                      className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 border border-amber-300/40 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                    >
+                      <Flame className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Arrematar Já (Sem Esperar): {formatMoneyM(buyNowPriceM)}</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1245,14 +1290,20 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                   <strong>OVR 76</strong> para todos os clubes.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => onFinalizeAuction(false)}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold whitespace-nowrap transition-colors"
-              >
-                <FastForward className="w-4 h-4 shrink-0" />
-                Completar com OVR 76 & Entrar no Painel
-              </button>
+              {!isOnlineRoom ? (
+                <button
+                  type="button"
+                  onClick={() => onFinalizeAuction(false)}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold whitespace-nowrap transition-colors"
+                >
+                  <FastForward className="w-4 h-4 shrink-0" />
+                  Completar com OVR 76 & Entrar no Painel
+                </button>
+              ) : (
+                <p className="text-xs font-bold text-emerald-300">
+                  Fechando leilão e entrando no campeonato automaticamente...
+                </p>
+              )}
             </section>
           )}
 

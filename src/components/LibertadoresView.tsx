@@ -412,16 +412,19 @@ export const LibertadoresView: React.FC<LibertadoresViewProps> = ({
             </div>
           )}
 
-          {libertadores.active && libertadores.drawCeremony && onOpenDraw && (
-            <button
-              type="button"
-              onClick={onOpenDraw}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-extrabold whitespace-nowrap transition-colors"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              Ver Sorteio
-            </button>
-          )}
+          {libertadores.active &&
+            libertadores.drawCeremony?.mode === 'GROUPS' &&
+            (libertadores.drawCeremony.groupsDraw?.length ?? 0) > 0 &&
+            onOpenDraw && (
+              <button
+                type="button"
+                onClick={onOpenDraw}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-extrabold whitespace-nowrap transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                Sorteio dos Grupos
+              </button>
+            )}
 
           {!isOnlineRoom && !libertadores.active && (
             <button
