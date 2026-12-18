@@ -302,6 +302,117 @@
           "type": "boolean"
         }
       }
+    },
+    "OnlineLeagueStateDoc": {
+      "title": "OnlineLeagueStateDoc",
+      "description": "Estado completo sincronizado em tempo real da sala multiplayer (clubes, leilão, mercado, jogos, relógio e Libertadora).",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "syncVersion": { "type": "number" },
+        "currentRound": { "type": "number" },
+        "totalRounds": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["AUCTION", "IN_PROGRESS", "KNOCKOUT", "FINISHED"]
+        },
+        "nextTickAt": { "type": "number" },
+        "roundMatchWindowEndsAt": { "type": "number" },
+        "room": { "type": "object" },
+        "libertadores": { "type": "object" },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "hostUid",
+        "syncVersion",
+        "currentRound",
+        "totalRounds",
+        "status",
+        "nextTickAt",
+        "room",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "OnlineLiveMatchDoc": {
+      "title": "OnlineLiveMatchDoc",
+      "description": "Estado ao vivo de uma partida 2.5D multiplayer (placar, minuto, eventos, táticas, 2x mútuo e intervalo).",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fixtureId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorityUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "awayUid": { "type": "string", "maxLength": 128 },
+        "homeClubId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "awayClubId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "phase": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "minuteFloat": { "type": "number" },
+        "homeGoals": { "type": "number" },
+        "awayGoals": { "type": "number" },
+        "finished": { "type": "boolean" },
+        "seq": { "type": "number" },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "fixtureId",
+        "authorityUid",
+        "homeClubId",
+        "awayClubId",
+        "phase",
+        "minuteFloat",
+        "homeGoals",
+        "awayGoals",
+        "finished",
+        "seq",
+        "updatedByUid",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -324,6 +435,14 @@
     "/rooms/{roomId}/members/{memberUid}": {
       "schema": { "$ref": "#/entities/RoomMemberDoc" },
       "description": "Membros participantes da sala sob o padrão Master Gate."
+    },
+    "/rooms/{roomId}/state/{docId}": {
+      "schema": { "$ref": "#/entities/OnlineLeagueStateDoc" },
+      "description": "Estado sincronizado da liga multiplayer (docId = 'league') sob o padrão Master Gate."
+    },
+    "/rooms/{roomId}/liveMatches/{fixtureId}": {
+      "schema": { "$ref": "#/entities/OnlineLiveMatchDoc" },
+      "description": "Sincronização em tempo real de partidas 2.5D entre amigos sob o padrão Master Gate."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionProbe" },

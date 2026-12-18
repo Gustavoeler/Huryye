@@ -1060,7 +1060,11 @@ export const LobbyHubView: React.FC<LobbyHubViewProps> = ({
                         onClick={() => void handleJoinWithCode(r.inviteCode)}
                         className="w-full min-h-[44px] py-2 rounded-xl bg-[#16EE68] hover:bg-[#12D85C] text-slate-950 text-xs font-extrabold whitespace-nowrap"
                       >
-                        {alreadyMember ? 'Entrar & Criar Meu Time' : 'Participar da Sala'}
+                        {alreadyMember
+                          ? r.status === 'LOBBY'
+                            ? 'Entrar & Criar Meu Time'
+                            : 'Continuar na Sala'
+                          : 'Participar da Sala'}
                       </button>
                     </div>
                   );

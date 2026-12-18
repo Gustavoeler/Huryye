@@ -738,3 +738,91 @@ export function playShoutWhistleFx(muted = false) {
     // ignore
   }
 }
+
+export function playDrawDrumrollFx(muted = false) {
+  if (muted) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    // Rapid rolling sphere clicks + rising broadcast snare shimmer
+    const hits = 7;
+    for (let i = 0; i < hits; i++) {
+      const t = ctx.currentTime + i * 0.085;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(160 + i * 18, t);
+      osc.frequency.exponentialRampToValueAtTime(95, t + 0.055);
+      gain.gain.setValueAtTime(0.055 + i * 0.006, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.065);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function playDrawBallOpenFx(muted = false) {
+  if (muted) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const t = ctx.currentTime;
+    // Crisp capsule crack + bright metallic reveal
+    const crack = ctx.createOscillator();
+    const crackGain = ctx.createGain();
+    crack.type = 'sine';
+    crack.frequency.setValueAtTime(980, t);
+    crack.frequency.exponentialRampToValueAtTime(420, t + 0.09);
+    crackGain.gain.setValueAtTime(0.11, t);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    crack.connect(crackGain);
+    crackGain.connect(ctx.destination);
+    crack.start(t);
+    crack.stop(t + 0.11);
+
+    [523.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const noteTime = t + 0.04 + idx * 0.045;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, noteTime);
+      gain.gain.setValueAtTime(0.075, noteTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, noteTime + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(noteTime);
+      osc.stop(noteTime + 0.27);
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export function playDrawMatchLockFx(muted = false) {
+  if (muted) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const t = ctx.currentTime;
+    [392.0, 523.25, 659.25].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const start = t + idx * 0.055;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.085, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.34);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.36);
+    });
+  } catch {
+    // ignore
+  }
+}
+

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Award, FastForward, SkipForward, Trophy } from 'lucide-react';
+import React, { useState } from 'react';
+import { Award, FastForward, Flame, Shield, SkipForward, Trophy, Zap } from 'lucide-react';
 import { AdminSettings, Club, MainTab, Room } from '../types/game';
 import { getLibertadoresBonuses, getSortedStandings } from '../utils/engine';
 import { getGoalDiff } from '../utils/formatters';
@@ -26,6 +26,7 @@ export const TableView: React.FC<TableViewProps> = ({
   onNavigateTab,
   onOpenLibertadores,
 }) => {
+  const [activeSegment, setActiveSegment] = useState<'CLASSIFICACAO' | 'ARTILHARIA' | 'RECORDES'>('CLASSIFICACAO');
   const standings = getSortedStandings(room.clubs);
   const bonuses = getLibertadoresBonuses(adminSettings);
   const userRank = standings.findIndex((c) => c.id === userClub.id) + 1;
@@ -34,17 +35,32 @@ export const TableView: React.FC<TableViewProps> = ({
   const compLabel =
     room.competition === 'CHAMPIONS' ? 'Copa dos Campeões' : 'Brasileirão';
 
-  const topScorers = room.clubs
-    .flatMap((c) =>
-      c.players.map((p) => ({
-        player: p,
-        clubShort: c.identity.shortName,
-        identity: c.identity,
-      }))
-    )
+  const allClubPlayers = room.clubs.flatMap((c) =>
+    c.players.map((p) => ({
+      player: p,
+      clubId: c.id,
+      clubShort: c.identity.shortName,
+      identity: c.identity,
+    }))
+  );
+
+  const topScorers = allClubPlayers
     .filter((item) => item.player.goalsScored > 0)
-    .sort((a, b) => b.player.goalsScored - a.player.goalsScored)
-    .slice(0, 6);
+    .sort((a, b) => b.player.goalsScored - a.player.goalsScored || b.player.assists - a.player.assists)
+    .slice(0, 12);
+
+  const topAssisters = allClubPlayers
+    .filter((item) => item.player.assists > 0)
+    .sort((a, b) => b.player.assists - a.player.assists || b.player.goalsScored - a.player.goalsScored)
+    .slice(0, 12);
+
+  const bestAttacks = [...room.clubs].sort((a, b) => b.goalsFor - a.goalsFor || a.goalsAgainst - b.goalsAgainst).slice(0, 5);
+  const bestDefenses = [...room.clubs]
+    .sort((a, b) => a.goalsAgainst - b.goalsAgainst || (b.cleanSheets ?? 0) - (a.cleanSheets ?? 0))
+    .slice(0, 5);
+  const bestStreaks = [...room.clubs]
+    .sort((a, b) => (b.bestWinStreak ?? b.winStreak ?? 0) - (a.bestWinStreak ?? a.winStreak ?? 0) || b.wins - a.wins)
+    .slice(0, 5);
 
   return (
     <div className="space-y-4 pb-6">
@@ -63,49 +79,80 @@ export const TableView: React.FC<TableViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl">
             <button
               type="button"
-              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-2xs whitespace-nowrap"
+              onClick={() => setActiveSegment('CLASSIFICACAO')}
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                activeSegment === 'CLASSIFICACAO'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
               Classificação
             </button>
             <button
               type="button"
+              onClick={() => setActiveSegment('ARTILHARIA')}
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                activeSegment === 'ARTILHARIA'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Artilharia & Garçons
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSegment('RECORDES')}
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                activeSegment === 'RECORDES'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Recordes
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigateTab('JOGOS')}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 whitespace-nowrap"
+              className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 whitespace-nowrap"
             >
               Jogos
             </button>
           </div>
 
-          <button
-            type="button"
-            disabled={room.status === 'FINISHED'}
-            onClick={onAdvanceRound}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-              room.status === 'FINISHED'
-                ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-            }`}
-          >
-            <FastForward className="w-3.5 h-3.5" />
-            Avançar Rodada
-          </button>
+          {!room.isMultiplayerFriendRoom && (
+            <>
+              <button
+                type="button"
+                disabled={room.status === 'FINISHED'}
+                onClick={onAdvanceRound}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                  room.status === 'FINISHED'
+                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
+              >
+                <FastForward className="w-3.5 h-3.5" />
+                Avançar Rodada
+              </button>
 
-          <button
-            type="button"
-            disabled={room.status === 'FINISHED'}
-            onClick={onSimulateToEnd}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-              room.status === 'FINISHED'
-                ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
-            }`}
-          >
-            <SkipForward className="w-3.5 h-3.5 text-emerald-700" />
-            Simular até Fim
-          </button>
+              <button
+                type="button"
+                disabled={room.status === 'FINISHED'}
+                onClick={onSimulateToEnd}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                  room.status === 'FINISHED'
+                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
+                }`}
+              >
+                <SkipForward className="w-3.5 h-3.5 text-emerald-700" />
+                Simular até Fim
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -136,6 +183,7 @@ export const TableView: React.FC<TableViewProps> = ({
       )}
 
       {/* Clean Championship Standings Table */}
+      {activeSegment === 'CLASSIFICACAO' && (
       <section className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
         <div className="bg-[#065F46] text-white px-4 sm:px-5 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -280,16 +328,214 @@ export const TableView: React.FC<TableViewProps> = ({
           </span>
         </div>
       </section>
+      )}
 
-      {/* Compact Top Scorers */}
-      {topScorers.length > 0 && (
+      {/* Artilharia & Garçons Segment */}
+      {activeSegment === 'ARTILHARIA' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <section className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Award className="w-4 h-4 text-amber-500 shrink-0" />
+                <h3 className="text-base font-extrabold text-slate-900">Artilharia da Liga</h3>
+              </div>
+              <span className="text-xs font-semibold text-slate-400">Gols</span>
+            </div>
+            {topScorers.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                Nenhum gol registrado ainda nesta temporada.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {topScorers.map((item, idx) => (
+                  <div
+                    key={item.player.id}
+                    className={`flex items-center justify-between px-3 py-2.5 rounded-xl border ${
+                      item.clubId === userClub.id
+                        ? 'border-emerald-300 bg-emerald-50/60'
+                        : 'border-slate-100 bg-slate-50/60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-6 h-6 rounded-md text-xs font-mono font-extrabold inline-flex items-center justify-center tabular-nums shrink-0 ${
+                          idx === 0 ? 'bg-amber-400 text-slate-950' : 'text-slate-500'
+                        }`}
+                      >
+                        {idx + 1}º
+                      </span>
+                      <ClubCrest identity={item.identity} size={24} />
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-slate-900 truncate">
+                          {item.player.shortName}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {item.clubShort} · {item.player.position}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono text-sm font-extrabold text-emerald-700 tabular-nums shrink-0">
+                      {item.player.goalsScored}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Zap className="w-4 h-4 text-emerald-600 shrink-0" />
+                <h3 className="text-base font-extrabold text-slate-900">Garçons da Liga</h3>
+              </div>
+              <span className="text-xs font-semibold text-slate-400">Assistências</span>
+            </div>
+            {topAssisters.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                Nenhuma assistência registrada ainda nesta temporada.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {topAssisters.map((item, idx) => (
+                  <div
+                    key={item.player.id}
+                    className={`flex items-center justify-between px-3 py-2.5 rounded-xl border ${
+                      item.clubId === userClub.id
+                        ? 'border-emerald-300 bg-emerald-50/60'
+                        : 'border-slate-100 bg-slate-50/60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-6 h-6 rounded-md text-xs font-mono font-extrabold inline-flex items-center justify-center tabular-nums shrink-0 ${
+                          idx === 0 ? 'bg-emerald-600 text-white' : 'text-slate-500'
+                        }`}
+                      >
+                        {idx + 1}º
+                      </span>
+                      <ClubCrest identity={item.identity} size={24} />
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-slate-900 truncate">
+                          {item.player.shortName}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {item.clubShort} · {item.player.position}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono text-sm font-extrabold text-emerald-700 tabular-nums shrink-0">
+                      {item.player.assists}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* Recordes da Liga Segment */}
+      {activeSegment === 'RECORDES' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <section className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Flame className="w-4 h-4 text-rose-500 shrink-0" />
+              <h3 className="text-sm font-extrabold text-slate-900">Melhor Ataque</h3>
+            </div>
+            <div className="space-y-2">
+              {bestAttacks.map((c, idx) => (
+                <div
+                  key={c.id}
+                  className={`flex items-center justify-between px-3 py-2 rounded-xl border ${
+                    c.id === userClub.id ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-100 bg-slate-50/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-5 text-xs font-mono font-bold text-slate-400 tabular-nums">{idx + 1}º</span>
+                    <ClubCrest identity={c.identity} size={22} />
+                    <span className="text-xs font-bold text-slate-900 truncate">{c.identity.shortName}</span>
+                  </div>
+                  <span className="font-mono text-xs font-extrabold text-emerald-700 tabular-nums shrink-0">
+                    {c.goalsFor} GP
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Shield className="w-4 h-4 text-emerald-600 shrink-0" />
+              <h3 className="text-sm font-extrabold text-slate-900">Muralha Defensiva</h3>
+            </div>
+            <div className="space-y-2">
+              {bestDefenses.map((c, idx) => (
+                <div
+                  key={c.id}
+                  className={`flex items-center justify-between px-3 py-2 rounded-xl border ${
+                    c.id === userClub.id ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-100 bg-slate-50/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-5 text-xs font-mono font-bold text-slate-400 tabular-nums">{idx + 1}º</span>
+                    <ClubCrest identity={c.identity} size={22} />
+                    <span className="text-xs font-bold text-slate-900 truncate">{c.identity.shortName}</span>
+                  </div>
+                  <span className="font-mono text-xs font-extrabold text-slate-700 tabular-nums shrink-0">
+                    {c.goalsAgainst} GC · {c.cleanSheets ?? 0} SG
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
+              <h3 className="text-sm font-extrabold text-slate-900">Maior Sequência</h3>
+            </div>
+            <div className="space-y-2">
+              {bestStreaks.map((c, idx) => (
+                <div
+                  key={c.id}
+                  className={`flex items-center justify-between px-3 py-2 rounded-xl border ${
+                    c.id === userClub.id ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-100 bg-slate-50/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-5 text-xs font-mono font-bold text-slate-400 tabular-nums">{idx + 1}º</span>
+                    <ClubCrest identity={c.identity} size={22} />
+                    <span className="text-xs font-bold text-slate-900 truncate">{c.identity.shortName}</span>
+                  </div>
+                  <span className="font-mono text-xs font-extrabold text-amber-700 tabular-nums shrink-0">
+                    {c.bestWinStreak ?? c.winStreak ?? 0}V seg.
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Compact Top Scorers preview on Standings view */}
+      {activeSegment === 'CLASSIFICACAO' && topScorers.length > 0 && (
         <section className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Award className="w-4 h-4 text-amber-500 shrink-0" />
-            <h3 className="text-sm font-extrabold text-slate-900">Artilharia</h3>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Award className="w-4 h-4 text-amber-500 shrink-0" />
+              <h3 className="text-sm font-extrabold text-slate-900">Artilharia</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveSegment('ARTILHARIA')}
+              className="text-xs font-bold text-emerald-700 hover:underline whitespace-nowrap"
+            >
+              Ver Ranking Completo →
+            </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {topScorers.map((item, idx) => (
+            {topScorers.slice(0, 6).map((item, idx) => (
               <div
                 key={item.player.id}
                 className="flex items-center justify-between px-3 py-2 rounded-xl border border-slate-100 bg-slate-50/60"

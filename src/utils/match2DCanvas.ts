@@ -22,10 +22,13 @@ export interface PenaltyStageUiState {
   aimXNorm: number; // -1..1
   aimYNorm: number; // -1..1
   gkReadHint?: string;
+  gkBluffActive?: boolean;
+  shotHeight?: 'LOW' | 'MID' | 'TOP';
   shotResult?: {
     outcome: 'GOAL' | 'SAVED' | 'MISS';
     kickerCorner: 'LEFT' | 'CENTER' | 'RIGHT';
     gkDive: 'LEFT' | 'CENTER' | 'RIGHT';
+    height?: 'LOW' | 'MID' | 'TOP';
     progress: number; // 0..1
   } | null;
 }
@@ -1465,15 +1468,36 @@ export class Match2DController {
 
         const energy = teamState.liveEnergy[player.id] ?? 85;
         const staminaFactor = 0.76 + 0.24 * (energy / 100);
-        // Scale 0..1000 engine units per second cleanly from speed stat + personality sprint bias
-        const baseMaxUnits = (128 + (player.stats.vel / 100) * 76) * (0.94 + pers.sprintBias * 0.08);
+        const pressSpeedBoost =
+          teamState.tactics.pressure === 'ALTA'
+            ? 1.1
+            : teamState.tactics.pressure === 'BAIXA'
+            ? 0.93
+            : 1.0;
+        const styleSpeedBoost =
+          teamState.tactics.playStyle === 'CONTRA_ATAQUE_RAPIDO' ||
+          teamState.tactics.playStyle === 'TRANSICAO_RAPIDA' ||
+          teamState.tactics.playStyle === 'PRESSAO_ALTA' ||
+          teamState.tactics.playStyle === 'TUDO_OU_NADA'
+            ? 1.08
+            : teamState.tactics.playStyle === 'CONTROLE_DE_RITMO'
+            ? 0.94
+            : 1.0;
+        // Scale 0..1000 engine units per second cleanly from speed stat + personality sprint bias + tactics
+        const baseMaxUnits =
+          (128 + (player.stats.vel / 100) * 78) *
+          (0.94 + pers.sprintBias * 0.08) *
+          pressSpeedBoost *
+          styleSpeedBoost;
         const urgency =
           st.phase === 'KICKOFF' || st.phase === 'GOAL_SCORED'
             ? 1.92
             : st.phase === 'OFFSIDE' && isCarrier
             ? 1.55
             : isCarrier || isDuelDef || isSupport
-            ? 1.28
+            ? 1.32
+            : st.phase === 'TRANSITION'
+            ? 1.16
             : 1.05;
         const maxSpeed = baseMaxUnits * staminaFactor * urgency * speed;
 
@@ -2966,17 +2990,26 @@ export class Match2DController {
     ctx.stroke();
 
     // Goleiro (lendo o batedor ou pulando!)
-    const sway = Math.sin(this.timeSec * 3.8) * 11;
+    const swaySpeed = pen.gkBluffActive ? 8.5 : 3.8;
+    const swayAmp = pen.gkBluffActive ? 22 : 11;
+    const sway = Math.sin(this.timeSec * swaySpeed) * swayAmp;
     let gkCenterX = 500 + sway;
-    let gkCenterY = 224;
-    let gkTilt = 0;
+    let gkCenterY = pen.gkBluffActive ? 222 - Math.abs(Math.sin(this.timeSec * 6)) * 6 : 224;
+    let gkTilt = pen.gkBluffActive ? Math.sin(this.timeSec * 7.2) * 0.16 : 0;
     if (pen.shotResult) {
-      const pr = Math.min(1, pen.shotResult.progress * 1.4);
+      const pr = Math.min(1, pen.shotResult.progress * 1.45);
       const diveTarget =
-        pen.shotResult.gkDive === 'LEFT' ? 365 : pen.shotResult.gkDive === 'RIGHT' ? 635 : 500;
+        pen.shotResult.gkDive === 'LEFT' ? 358 : pen.shotResult.gkDive === 'RIGHT' ? 642 : 500;
+      const diveHeightLift =
+        pen.shotResult.height === 'TOP' ? 42 : pen.shotResult.height === 'LOW' ? 12 : 28;
       gkCenterX = 500 + (diveTarget - 500) * pr;
-      gkCenterY = 224 - Math.sin(pr * Math.PI) * 28;
-      gkTilt = pen.shotResult.gkDive === 'LEFT' ? -0.65 * pr : pen.shotResult.gkDive === 'RIGHT' ? 0.65 * pr : 0;
+      gkCenterY = 224 - Math.sin(pr * Math.PI) * diveHeightLift;
+      gkTilt =
+        pen.shotResult.gkDive === 'LEFT'
+          ? -0.72 * pr
+          : pen.shotResult.gkDive === 'RIGHT'
+          ? 0.72 * pr
+          : 0;
     }
 
     ctx.save();
@@ -3006,7 +3039,9 @@ export class Match2DController {
     // Mira oscilante quando usuário está batendo (oscila mais conforme a pressão!)
     if (pen.isUserKicking && !pen.shotResult) {
       const targetX = 500 + pen.aimXNorm * (gw * 0.43);
-      const targetY = gy + gh * 0.52 + pen.aimYNorm * (gh * 0.36);
+      const heightOffset =
+        pen.shotHeight === 'TOP' ? -34 : pen.shotHeight === 'LOW' ? 32 : 0;
+      const targetY = gy + gh * 0.52 + heightOffset + pen.aimYNorm * (gh * 0.24);
       const oscRadius = 16 + pen.pressure01 * 18;
       ctx.save();
       ctx.strokeStyle = pen.pressure01 > 0.7 ? '#ef4444' : '#facc15';
@@ -3029,7 +3064,7 @@ export class Match2DController {
       ctx.restore();
     }
 
-    // Marca da cal e bola na foreground (ou voando até o gol!)
+    // Marca da cal e bola na foreground (ou voando até o gol / defendida / pra fora!)
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.beginPath();
     ctx.ellipse(500, 470, 14, 6, 0, 0, Math.PI * 2);
@@ -3040,16 +3075,58 @@ export class Match2DController {
     let ballScale = 2.4;
     if (pen.shotResult) {
       const p = Math.min(1, pen.shotResult.progress);
+      const resHeight = pen.shotResult.height ?? 'MID';
+      const baseEndY = resHeight === 'TOP' ? 148 : resHeight === 'LOW' ? 244 : 196;
       const cornerX =
         pen.shotResult.kickerCorner === 'LEFT'
-          ? 345
+          ? 342
           : pen.shotResult.kickerCorner === 'RIGHT'
-          ? 655
+          ? 658
           : 500;
-      const endY = pen.shotResult.outcome === 'MISS' ? 85 : 196;
-      ballX = 500 + (cornerX - 500) * p;
-      ballY = 462 + (endY - 462) * p - Math.sin(p * Math.PI) * 35;
-      ballScale = 2.4 - p * 1.45;
+
+      if (pen.shotResult.outcome === 'SAVED') {
+        const impactP = 0.68;
+        const saveX =
+          pen.shotResult.gkDive === 'LEFT' ? 358 : pen.shotResult.gkDive === 'RIGHT' ? 642 : 500;
+        const saveY = baseEndY;
+        if (p <= impactP) {
+          const sp = p / impactP;
+          ballX = 500 + (saveX - 500) * sp;
+          ballY = 462 + (saveY - 462) * sp - Math.sin(sp * Math.PI) * 28;
+          ballScale = 2.4 - sp * 1.45;
+        } else {
+          const rp = (p - impactP) / (1 - impactP);
+          const deflectDir =
+            pen.shotResult.gkDive === 'LEFT' ? -1 : pen.shotResult.gkDive === 'RIGHT' ? 1 : 0.6;
+          ballX = saveX + deflectDir * 95 * rp;
+          ballY = saveY + 48 * rp - Math.sin(rp * Math.PI) * 18;
+          ballScale = 0.95 + rp * 0.25;
+
+          // Anel visual da defesa nas luvas!
+          ctx.save();
+          ctx.strokeStyle = `rgba(255, 255, 255, ${1 - rp})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(saveX, saveY, 12 + rp * 34, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (pen.shotResult.outcome === 'MISS') {
+        const missX =
+          pen.shotResult.kickerCorner === 'LEFT'
+            ? 258
+            : pen.shotResult.kickerCorner === 'RIGHT'
+            ? 742
+            : 518;
+        const missY = resHeight === 'TOP' ? 62 : 76;
+        ballX = 500 + (missX - 500) * p;
+        ballY = 462 + (missY - 462) * p - Math.sin(p * Math.PI) * 44;
+        ballScale = 2.4 - p * 1.55;
+      } else {
+        ballX = 500 + (cornerX - 500) * p;
+        ballY = 462 + (baseEndY - 462) * p - Math.sin(p * Math.PI) * 32;
+        ballScale = 2.4 - p * 1.45;
+      }
     }
 
     // Batedor atrás da bola (silhueta dramática!)

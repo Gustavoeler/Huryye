@@ -15,6 +15,7 @@ import {
   Flag,
   Flame,
   Heart,
+  Lock,
   Maximize2,
   Megaphone,
   Minimize2,
@@ -54,6 +55,7 @@ import {
   MatchEvent,
   MatchFixture,
   Mentality,
+  OnlineLiveMatchDoc,
   OpponentTacticalPlan,
   PassingStyle,
   Player,
@@ -65,6 +67,12 @@ import {
   TeamTackleIntensity,
   TeamTactics,
 } from '../types/game';
+import {
+  ensureLiveMatchExists,
+  publishOnlineLiveMatchSnapshot,
+  submitAwayLiveMatchPatch,
+  subscribeOnlineLiveMatch,
+} from '../lib/onlineSync';
 import { calcClubOvr } from '../utils/engine';
 import { formatMoneyM } from '../utils/formatters';
 import {
@@ -76,6 +84,7 @@ import {
   BENCH_ORDER_CATALOG,
   BenchOrderKind,
   BroadcastCommentaryLine,
+  HalftimePepTalkKind,
   HalftimeTeamDraft,
   SidelineShoutKind,
   TacticalMatchState,
@@ -133,6 +142,10 @@ interface Match25DViewProps {
   durationMinutes: number; // 3, 5, or 10
   userClubId: string;
   isKnockout?: boolean;
+  isOnlineRoom?: boolean;
+  onlineRoomId?: string;
+  currentUid?: string;
+  awayIsHuman?: boolean;
   onFinishMatch: (result: {
     fixtureId: string;
     homeGoals: number;
@@ -162,12 +175,28 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
   durationMinutes,
   userClubId,
   isKnockout = false,
+  isOnlineRoom = false,
+  onlineRoomId,
+  currentUid,
+  awayIsHuman = false,
   onFinishMatch,
   onExitWithoutSave,
 }) => {
   const userIsHome = homeClub.id === userClubId;
   const userIsAway = awayClub.id === userClubId;
   const userPlays = userIsHome || userIsAway;
+
+  const bothHumanOnline = Boolean(
+    isOnlineRoom &&
+      (awayIsHuman ||
+        (homeClub.ownerUid &&
+          awayClub.ownerUid &&
+          homeClub.ownerUid !== awayClub.ownerUid))
+  );
+  const isSpectatorOnline = Boolean(isOnlineRoom && !userPlays);
+  const isRemoteAwayOnline = Boolean(isOnlineRoom && bothHumanOnline && userIsAway);
+  const isAuthorityMatch = !isSpectatorOnline && !isRemoteAwayOnline;
+  const isRemoteMirror = !isAuthorityMatch;
 
   const knockoutActive = Boolean(isKnockout || fixture.isKnockout);
 
@@ -184,6 +213,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
   const [speedPanelOpen, setSpeedPanelOpen] = useState(false);
   const [speedNotice, setSpeedNotice] = useState<string | null>(null);
   const [activeDuration, setActiveDuration] = useState<number>(durationMinutes);
+  const [remoteConnected, setRemoteConnected] = useState<boolean>(!isRemoteMirror);
   const [muted, setMuted] = useState(false);
   const [panelTab, setPanelTab] = useState<TacticalPanelTab>('TACTICS');
   const [selectedSubOutIdx, setSelectedSubOutIdx] = useState<number | null>(null);
@@ -256,11 +286,14 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
   };
 
   const [penaltyCornerBias, setPenaltyCornerBias] = useState<'LEFT' | 'CENTER' | 'RIGHT'>('RIGHT');
+  const [penaltyShotHeight, setPenaltyShotHeight] = useState<'LOW' | 'MID' | 'TOP'>('MID');
+  const [penaltyGkBluff, setPenaltyGkBluff] = useState(false);
   const [penaltyAim, setPenaltyAim] = useState({ x: 0, y: 0 });
   const [penaltyAnimResult, setPenaltyAnimResult] = useState<{
     outcome: 'GOAL' | 'SAVED' | 'MISS';
     kickerCorner: 'LEFT' | 'CENTER' | 'RIGHT';
     gkDive: 'LEFT' | 'CENTER' | 'RIGHT';
+    height: 'LOW' | 'MID' | 'TOP';
     progress: number;
     nextState: TacticalMatchState;
   } | null>(null);
@@ -281,14 +314,28 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
   const mount2DRef = useRef<HTMLDivElement | null>(null);
   const controller2DRef = useRef<Match2DController | null>(null);
 
+  const liveSeqRef = useRef(1);
+  const lastLivePublishAtRef = useRef(0);
+  const lastPublishedPhaseRef = useRef<string>(matchState.phase);
+  const lastPublishedScoreRef = useRef<string>('0-0');
+  const appliedAwayPendingAtRef = useRef<number>(0);
+
   const pausedRef = useRef(paused);
-  pausedRef.current = paused;
+  pausedRef.current = isOnlineRoom ? false : paused;
   const speedRef = useRef<1 | 2>(effectiveSpeed);
   speedRef.current = effectiveSpeed;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
   const activeDurationRef = useRef(activeDuration);
-  activeDurationRef.current = activeDuration;
+  activeDurationRef.current = isOnlineRoom ? durationMinutes : activeDuration;
+  const homeAgreed2xRef = useRef(homeAgreed2x);
+  homeAgreed2xRef.current = homeAgreed2x;
+  const awayAgreed2xRef = useRef(awayAgreed2x);
+  awayAgreed2xRef.current = awayAgreed2x;
+  const homeHalftimeReadyRef = useRef(homeHalftimeReady);
+  homeHalftimeReadyRef.current = homeHalftimeReady;
+  const awayHalftimeReadyRef = useRef(awayHalftimeReady);
+  awayHalftimeReadyRef.current = awayHalftimeReady;
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -308,6 +355,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
 
   const userSide: 'HOME' | 'AWAY' = userIsAway ? 'AWAY' : 'HOME';
   const isInteractivePenaltyPhase =
+    isAuthorityMatch &&
     userPlays &&
     (matchState.phase === 'PENALTY_KICK' ||
       matchState.phase === 'TEN_METER_KICK' ||
@@ -358,9 +406,10 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
     penaltyAnimResult,
   ]);
 
-  // Se o jogador estiver em modo espectador durante pênalti no tempo normal, resolve automaticamente
+  // Se o jogador estiver em modo espectador durante pênalti no tempo normal, resolve automaticamente (apenas na autoridade)
   useEffect(() => {
     if (
+      isAuthorityMatch &&
       !userPlays &&
       (matchState.phase === 'PENALTY_KICK' || matchState.phase === 'TEN_METER_KICK')
     ) {
@@ -368,10 +417,11 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
         const next = stepTacticalMatchTick(matchRef.current, 0.25, false, false);
         matchRef.current = next;
         setMatchState(next);
+        pushLiveAuthoritySnapshot(next, true);
       }, 950);
       return () => window.clearTimeout(timer);
     }
-  }, [matchState.phase, userPlays]);
+  }, [isAuthorityMatch, matchState.phase, userPlays]);
 
   // Pressão do batedor atual no pênalti
   const penaltyContext = useMemo(() => {
@@ -455,24 +505,284 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
       aimXNorm: penaltyAim.x,
       aimYNorm: penaltyAim.y,
       gkReadHint: readHints[hintIdx],
+      gkBluffActive: penaltyGkBluff,
+      shotHeight: penaltyShotHeight,
       shotResult: penaltyAnimResult
         ? {
             outcome: penaltyAnimResult.outcome,
             kickerCorner: penaltyAnimResult.kickerCorner,
             gkDive: penaltyAnimResult.gkDive,
+            height: penaltyAnimResult.height,
             progress: penaltyAnimResult.progress,
           }
         : null,
     };
     controller2DRef.current?.setPenaltyViewState(stUi);
-  }, [penaltyAim.x, penaltyAim.y, penaltyAnimResult, penaltyContext]);
+  }, [penaltyAim.x, penaltyAim.y, penaltyAnimResult, penaltyContext, penaltyGkBluff, penaltyShotHeight]);
 
 
 
   const userAgreed2x = userIsAway ? awayAgreed2x : homeAgreed2x;
   const oppAgreed2x = userIsAway ? homeAgreed2x : awayAgreed2x;
   const oppClub = userIsAway ? homeClub : awayClub;
-  const oppIsBot = !oppClub.isUser;
+  const oppIsBot = isOnlineRoom ? !bothHumanOnline : !oppClub.isUser;
+
+  const buildLiveMatchPayload = (
+    st: TacticalMatchState
+  ): Omit<OnlineLiveMatchDoc, 'roomId' | 'fixtureId' | 'updatedByUid' | 'updatedAt'> => {
+    const totPoss = Math.max(1, st.home.stats.possessionTicks + st.away.stats.possessionTicks);
+    const homePossPctVal = Math.round((st.home.stats.possessionTicks / totPoss) * 100);
+    const awayOwnerUid =
+      awayClub.ownerUid && awayClub.ownerUid !== currentUid ? awayClub.ownerUid : '';
+    liveSeqRef.current += 1;
+    const isOver =
+      st.phase === 'FULLTIME' ||
+      (st.phase === 'PENALTY_SHOOTOUT' && st.shootout.finished);
+    return {
+      authorityUid: currentUid || homeClub.ownerUid || '',
+      awayUid: awayOwnerUid,
+      homeClubId: homeClub.id,
+      awayClubId: awayClub.id,
+      phase: st.phase,
+      minuteFloat: Number(st.minuteFloat.toFixed(2)),
+      homeGoals: st.homeGoals,
+      awayGoals: st.awayGoals,
+      penaltyHomeGoals: st.shootout.active ? st.shootout.homeScore : null,
+      penaltyAwayGoals: st.shootout.active ? st.shootout.awayScore : null,
+      events: st.events.slice(0, 60),
+      homeOnPitchIds: st.home.onPitchIds.map((id) => id || ''),
+      awayOnPitchIds: st.away.onPitchIds.map((id) => id || ''),
+      homeYellowIds: Object.entries(st.home.yellowCards)
+        .filter(([, count]) => count > 0)
+        .map(([pid]) => pid),
+      awayYellowIds: Object.entries(st.away.yellowCards)
+        .filter(([, count]) => count > 0)
+        .map(([pid]) => pid),
+      homeRedIds: st.reds.filter((r) => r.clubId === homeClub.id).map((r) => r.playerId),
+      awayRedIds: st.reds.filter((r) => r.clubId === awayClub.id).map((r) => r.playerId),
+      homeSubsUsed: st.home.subsUsed,
+      awaySubsUsed: st.away.subsUsed,
+      homeTactics: st.home.tactics,
+      awayTactics: st.away.tactics,
+      agreed2xHome: homeAgreed2xRef.current,
+      agreed2xAway: awayAgreed2xRef.current,
+      halftimeReadyHome: homeHalftimeReadyRef.current,
+      halftimeReadyAway: awayHalftimeReadyRef.current,
+      homeShots: st.home.stats.shots,
+      awayShots: st.away.stats.shots,
+      homeShotsOnTarget: st.home.stats.shotsOnTarget,
+      awayShotsOnTarget: st.away.stats.shotsOnTarget,
+      homePossessionPct: homePossPctVal,
+      finished: isOver,
+      seq: liveSeqRef.current,
+    };
+  };
+
+  const pushLiveAuthoritySnapshot = (st: TacticalMatchState, force = false) => {
+    if (!isOnlineRoom || !onlineRoomId || !currentUid || !isAuthorityMatch) return;
+    const now = Date.now();
+    const scoreSig = `${st.homeGoals}-${st.awayGoals}-${st.shootout.homeScore}-${st.shootout.awayScore}`;
+    const importantTransition =
+      scoreSig !== lastPublishedScoreRef.current ||
+      st.phase !== lastPublishedPhaseRef.current ||
+      st.phase === 'HALFTIME' ||
+      st.phase === 'FULLTIME' ||
+      (st.phase === 'PENALTY_SHOOTOUT' && st.shootout.finished);
+
+    if (!force && !importantTransition && now - lastLivePublishAtRef.current < 1400) {
+      return;
+    }
+    lastLivePublishAtRef.current = now;
+    lastPublishedScoreRef.current = scoreSig;
+    lastPublishedPhaseRef.current = st.phase;
+
+    void publishOnlineLiveMatchSnapshot(
+      onlineRoomId,
+      fixture.id,
+      currentUid,
+      buildLiveMatchPayload(st)
+    ).catch((err) => {
+      console.warn('Falha ao publicar lance ao vivo:', err);
+    });
+  };
+
+  // Online Firestore sync for Authority (ensure doc exists + receive away commands) AND Remote Mirror
+  useEffect(() => {
+    if (!isOnlineRoom || !onlineRoomId || !currentUid) return;
+
+    if (isAuthorityMatch) {
+      const initialDoc: OnlineLiveMatchDoc = {
+        ...buildLiveMatchPayload(matchRef.current),
+        roomId: onlineRoomId,
+        fixtureId: fixture.id,
+        updatedByUid: currentUid,
+      };
+      void ensureLiveMatchExists(onlineRoomId, fixture.id, initialDoc).catch(() => {});
+
+      const unsub = subscribeOnlineLiveMatch(onlineRoomId, fixture.id, (docData) => {
+        if (!docData) return;
+        if (bothHumanOnline) {
+          setAwayAgreed2x(Boolean(docData.agreed2xAway));
+          setAwayHalftimeReady(Boolean(docData.halftimeReadyAway));
+          if (
+            docData.awayPendingTacticsAt &&
+            docData.awayPendingTacticsAt > appliedAwayPendingAtRef.current
+          ) {
+            appliedAwayPendingAtRef.current = docData.awayPendingTacticsAt;
+            setMatchState((prev) => {
+              const curAway = prev.away;
+              const nextOnPitch =
+                docData.awayPendingOnPitchIds && docData.awayPendingOnPitchIds.length > 0
+                  ? docData.awayPendingOnPitchIds
+                  : curAway.onPitchIds;
+              const pitchSet = new Set(nextOnPitch.filter(Boolean));
+              const nextBench = curAway.club.players
+                .filter((p) => !pitchSet.has(p.id))
+                .map((p) => p.id)
+                .slice(0, 7);
+              const nextState: TacticalMatchState = {
+                ...prev,
+                away: {
+                  ...curAway,
+                  tactics: docData.awayPendingTactics ?? curAway.tactics,
+                  onPitchIds: nextOnPitch,
+                  benchIds: nextBench,
+                  subsUsed:
+                    typeof docData.awayPendingSubsUsed === 'number'
+                      ? docData.awayPendingSubsUsed
+                      : curAway.subsUsed,
+                },
+              };
+              matchRef.current = nextState;
+              return nextState;
+            });
+          }
+        }
+      });
+      return unsub;
+    }
+
+    // Remote Mirror (Away Human in H2H or Spectator)
+    const unsubMirror = subscribeOnlineLiveMatch(onlineRoomId, fixture.id, (docData) => {
+      if (!docData) {
+        setRemoteConnected(false);
+        return;
+      }
+      setRemoteConnected(true);
+      setHomeAgreed2x(Boolean(docData.agreed2xHome));
+      setAwayAgreed2x(Boolean(docData.agreed2xAway));
+      setHomeHalftimeReady(Boolean(docData.halftimeReadyHome));
+      setAwayHalftimeReady(Boolean(docData.halftimeReadyAway));
+
+      const prevSnap = matchRef.current;
+      const homeScored = docData.homeGoals > prevSnap.homeGoals;
+      const awayScored = docData.awayGoals > prevSnap.awayGoals;
+      const phaseChanged = docData.phase !== prevSnap.phase;
+
+      if (homeScored) {
+        playGoalFx(mutedRef.current);
+        triggerHaptic('GOAL');
+        const gEv = docData.events.find((e) => e.type === 'GOAL');
+        showGoalBanner(gEv?.description || `GOOOOL de ${homeClub.identity.shortName}!`, homeClub, 2800);
+      } else if (awayScored) {
+        playGoalFx(mutedRef.current);
+        triggerHaptic('GOAL');
+        const gEv = docData.events.find((e) => e.type === 'GOAL');
+        showGoalBanner(gEv?.description || `GOOOOL de ${awayClub.identity.shortName}!`, awayClub, 2800);
+      } else if (
+        phaseChanged &&
+        (docData.phase === 'HALFTIME' ||
+          docData.phase === 'FULLTIME' ||
+          docData.phase === 'PENALTY_SHOOTOUT')
+      ) {
+        playWhistleFx(mutedRef.current);
+      }
+
+      setMatchState((prev) => {
+        const isFut = prev.isFutsal;
+        const halfMark = isFut ? 20 : 45;
+        const homeYellowMap = Object.fromEntries(docData.homeYellowIds.map((id) => [id, 1]));
+        const awayYellowMap = Object.fromEntries(docData.awayYellowIds.map((id) => [id, 1]));
+        const homePitchSet = new Set(docData.homeOnPitchIds.filter(Boolean));
+        const awayPitchSet = new Set(docData.awayOnPitchIds.filter(Boolean));
+        const possHome = Math.max(10, Math.min(90, docData.homePossessionPct ?? 50));
+
+        const nextState: TacticalMatchState = {
+          ...prev,
+          phase: docData.phase as TacticalMatchState['phase'],
+          minuteFloat: docData.minuteFloat,
+          half: docData.minuteFloat >= halfMark ? 2 : 1,
+          homeGoals: docData.homeGoals,
+          awayGoals: docData.awayGoals,
+          events: docData.events,
+          reds: [
+            ...docData.homeRedIds.map((pid) => ({ clubId: homeClub.id, playerId: pid })),
+            ...docData.awayRedIds.map((pid) => ({ clubId: awayClub.id, playerId: pid })),
+          ],
+          shootout:
+            docData.penaltyHomeGoals !== undefined && docData.penaltyHomeGoals !== null
+              ? {
+                  ...prev.shootout,
+                  active: true,
+                  homeScore: docData.penaltyHomeGoals,
+                  awayScore: docData.penaltyAwayGoals ?? 0,
+                  finished: docData.finished,
+                  winnerSide:
+                    docData.finished && docData.penaltyHomeGoals !== docData.penaltyAwayGoals
+                      ? docData.penaltyHomeGoals > (docData.penaltyAwayGoals ?? 0)
+                        ? 'HOME'
+                        : 'AWAY'
+                      : prev.shootout.winnerSide,
+                }
+              : prev.shootout,
+          home: {
+            ...prev.home,
+            onPitchIds: docData.homeOnPitchIds.map((id) => id || null),
+            benchIds: prev.home.club.players
+              .filter((p) => !homePitchSet.has(p.id))
+              .map((p) => p.id)
+              .slice(0, 7),
+            subsUsed: docData.homeSubsUsed,
+            tactics: docData.homeTactics,
+            yellowCards: homeYellowMap,
+            stats: {
+              ...prev.home.stats,
+              shots: docData.homeShots ?? prev.home.stats.shots,
+              shotsOnTarget: docData.homeShotsOnTarget ?? prev.home.stats.shotsOnTarget,
+              possessionTicks: possHome,
+            },
+          },
+          away: {
+            ...prev.away,
+            onPitchIds: docData.awayOnPitchIds.map((id) => id || null),
+            benchIds: prev.away.club.players
+              .filter((p) => !awayPitchSet.has(p.id))
+              .map((p) => p.id)
+              .slice(0, 7),
+            subsUsed: docData.awaySubsUsed,
+            // Preserve local away user's latest tactical edits if newer than server echo
+            tactics:
+              isRemoteAwayOnline && appliedAwayPendingAtRef.current > (docData.awayPendingTacticsAt ?? 0)
+                ? prev.away.tactics
+                : docData.awayTactics,
+            yellowCards: awayYellowMap,
+            stats: {
+              ...prev.away.stats,
+              shots: docData.awayShots ?? prev.away.stats.shots,
+              shotsOnTarget: docData.awayShotsOnTarget ?? prev.away.stats.shotsOnTarget,
+              possessionTicks: 100 - possHome,
+            },
+          },
+          lastActionLabel: docData.events[0]?.description || prev.lastActionLabel,
+        };
+        matchRef.current = nextState;
+        return nextState;
+      });
+    });
+
+    return unsubMirror;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnlineRoom, onlineRoomId, currentUid, fixture.id, isAuthorityMatch, bothHumanOnline]);
 
   useEffect(() => {
     if (!userPlays || !oppIsBot || !botAutoEval2x) return;
@@ -529,6 +839,34 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
           setReplayStatus({ active, label });
         },
         onStepMatch: (syncedCur, matchDelta) => {
+          if (!isAuthorityMatch) {
+            // Remote mirror: animate ball & players visually without advancing authoritative clock/score
+            const possBias =
+              syncedCur.home.stats.possessionTicks >= syncedCur.away.stats.possessionTicks
+                ? 580
+                : 420;
+            const nextX = Math.max(140, Math.min(860, possBias + Math.sin(Date.now() / 700) * 210));
+            const nextY = Math.max(95, Math.min(505, 300 + Math.cos(Date.now() / 530) * 165));
+            const activeIds =
+              nextX >= 500
+                ? syncedCur.home.onPitchIds.filter(Boolean)
+                : syncedCur.away.onPitchIds.filter(Boolean);
+            const nextCarrier =
+              activeIds[Math.floor((Date.now() / 900) % Math.max(1, activeIds.length))] ??
+              syncedCur.carrierId;
+            const visualNext: TacticalMatchState = {
+              ...syncedCur,
+              targetBallX: nextX,
+              targetBallY: nextY,
+              carrierId: nextCarrier,
+              motionKind: 'PASS_FLIGHT',
+              motionDurationSec: 0.72,
+            };
+            matchRef.current = visualNext;
+            setMatchState(visualNext);
+            return;
+          }
+
           const next = stepTacticalMatchTick(syncedCur, matchDelta, false, false);
 
           const comm = pickBroadcastCommentary(syncedCur, next, userClubId);
@@ -591,8 +929,10 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
 
           matchRef.current = next;
           setMatchState(next);
+          pushLiveAuthoritySnapshot(next);
         },
         onStepShootout: (cur) => {
+          if (!isAuthorityMatch) return;
           const next = resolveNextShootoutKick(cur);
           const lastAttempt =
             next.shootout.turnSide === 'AWAY'
@@ -611,6 +951,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
           }
           matchRef.current = next;
           setMatchState(next);
+          pushLiveAuthoritySnapshot(next, Boolean(next.shootout.finished));
         },
         onInspectPlayer: (info) => {
           setInspectedPlayer(info);
@@ -640,7 +981,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
       controller.dispose();
       controller2DRef.current = null;
     };
-  }, [awayClub, homeClub, userClubId]);
+  }, [awayClub, homeClub, userClubId, isAuthorityMatch]);
 
   const userTeamKey: 'home' | 'away' = userIsAway ? 'away' : 'home';
   const oppTeamKey: 'home' | 'away' = userIsAway ? 'home' : 'away';
@@ -656,8 +997,31 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
       setAwayHalftimeReady(ready);
       return;
     }
-    if (userIsAway) setAwayHalftimeReady(ready);
-    else setHomeHalftimeReady(ready);
+    if (userIsAway) {
+      setAwayHalftimeReady(ready);
+      if (isRemoteAwayOnline && onlineRoomId && currentUid) {
+        const preview = previewTeamWithHalftimeDraft(
+          matchRef.current.away,
+          userHalftimeDraft,
+          halftimeLabelMin + 1
+        );
+        const now = Date.now();
+        appliedAwayPendingAtRef.current = now;
+        void submitAwayLiveMatchPatch(onlineRoomId, fixture.id, currentUid, {
+          halftimeReadyAway: ready,
+          awayPendingTactics: preview.team.tactics,
+          awayPendingOnPitchIds: preview.team.onPitchIds.map((id) => id || ''),
+          awayPendingSubsUsed: preview.team.subsUsed,
+          awayPendingTacticsAt: now,
+        }).catch(() => {});
+      }
+    } else {
+      setHomeHalftimeReady(ready);
+      if (isOnlineRoom && isAuthorityMatch) {
+        homeHalftimeReadyRef.current = ready;
+        pushLiveAuthoritySnapshot(matchRef.current, true);
+      }
+    }
   };
 
   const setOppHalftimeReady = (ready: boolean) => {
@@ -666,6 +1030,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
   };
 
   const commitHalftimeAndStartSecondHalf = () => {
+    if (!isAuthorityMatch) return;
     if (halftimeCommittedRef.current) return;
     halftimeCommittedRef.current = true;
     const cur = matchRef.current;
@@ -693,7 +1058,10 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
     setHalftimeSubOutIdx(null);
     setHomeHalftimeReady(false);
     setAwayHalftimeReady(false);
+    homeHalftimeReadyRef.current = false;
+    awayHalftimeReadyRef.current = false;
     halftimeStartedRef.current = false;
+    pushLiveAuthoritySnapshot(next, true);
   };
 
   // Initialize Halftime Overlay state when phase enters HALFTIME
@@ -718,9 +1086,10 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
       const oppState = cur[oppTeamKey];
       const oppGoals = oppTeamKey === 'home' ? cur.homeGoals : cur.awayGoals;
       const ownGoals = oppTeamKey === 'home' ? cur.awayGoals : cur.homeGoals;
-      oppHalftimeDraftRef.current = oppState.club.isUser
-        ? {}
-        : buildAiHalftimeDraft(oppState, oppGoals, ownGoals, cur.isFutsal);
+      oppHalftimeDraftRef.current =
+        oppState.club.isUser || bothHumanOnline
+          ? {}
+          : buildAiHalftimeDraft(oppState, oppGoals, ownGoals, cur.isFutsal);
     }
 
     const countdownInterval = setInterval(() => {
@@ -728,7 +1097,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
     }, 1000);
 
     let aiReadyTimer: ReturnType<typeof setTimeout> | undefined;
-    if (!userPlays || oppIsBot) {
+    if ((!userPlays && !isOnlineRoom) || oppIsBot) {
       const delayMs = !userPlays ? 1800 : 2800;
       aiReadyTimer = setTimeout(() => {
         if (!userPlays) {
@@ -750,11 +1119,12 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
   // Auto-close overlay & start 2nd half when timer ends OR both managers confirm
   useEffect(() => {
     if (matchState.phase !== 'HALFTIME') return;
+    if (!isAuthorityMatch) return;
     if (halftimeSecondsLeft <= 0 || (homeHalftimeReady && awayHalftimeReady)) {
       commitHalftimeAndStartSecondHalf();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matchState.phase, halftimeSecondsLeft, homeHalftimeReady, awayHalftimeReady]);
+  }, [matchState.phase, halftimeSecondsLeft, homeHalftimeReady, awayHalftimeReady, isAuthorityMatch]);
 
   const updateUserTactics = (patch: Partial<TeamTactics>) => {
     if (!userPlays) return;
@@ -818,6 +1188,16 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
         },
       };
       matchRef.current = nextState;
+      if (isRemoteAwayOnline && onlineRoomId && currentUid) {
+        const now = Date.now();
+        appliedAwayPendingAtRef.current = now;
+        void submitAwayLiveMatchPatch(onlineRoomId, fixture.id, currentUid, {
+          awayPendingTactics: nextTactics,
+          awayPendingTacticsAt: now,
+        }).catch(() => {});
+      } else if (isAuthorityMatch) {
+        pushLiveAuthoritySnapshot(nextState, true);
+      }
       return nextState;
     });
   };
@@ -836,6 +1216,18 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
         [userTeamKey]: res.team,
       };
       matchRef.current = nextState;
+      if (isRemoteAwayOnline && onlineRoomId && currentUid) {
+        const now = Date.now();
+        appliedAwayPendingAtRef.current = now;
+        void submitAwayLiveMatchPatch(onlineRoomId, fixture.id, currentUid, {
+          awayPendingOnPitchIds: res.team.onPitchIds.map((id) => id || ''),
+          awayPendingSubsUsed: res.team.subsUsed,
+          awayPendingTactics: res.team.tactics,
+          awayPendingTacticsAt: now,
+        }).catch(() => {});
+      } else if (isAuthorityMatch) {
+        pushLiveAuthoritySnapshot(nextState, true);
+      }
       return nextState;
     });
     setSelectedSubOutIdx(null);
@@ -1254,6 +1646,14 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
         title: 'Incendiar Torcida!',
         log: 'Técnico chama a arquibancada e o estádio explode junto!',
       },
+      SHOOT_ON_SIGHT: {
+        title: 'Chutar de Longe!',
+        log: 'Grito da lateral: "Arrisca de fora da área sempre que abrir espaço!"',
+      },
+      LOCK_BOX: {
+        title: 'Fechar Área!',
+        log: 'Grito da lateral: "Tranca a entrada da área e protege o gol!"',
+      },
     };
 
     const expiresAtMinute = cur.minuteFloat + 6;
@@ -1495,20 +1895,25 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
             corner: penaltyCornerBias,
             precision01,
             power01,
+            height: penaltyShotHeight,
             gkDiveChoice: gkChoice,
+            gkBluff: penaltyGkBluff,
             userSide,
           })
         : resolveInteractivePenaltyKick(prev, {
             corner: penaltyCornerBias,
             precision01,
             power01,
+            height: penaltyShotHeight,
             gkDiveChoice: gkChoice,
+            gkBluff: penaltyGkBluff,
             userSide,
           });
 
     playShotImpactFx(power01, mutedRef.current);
     triggerHaptic('SHOT');
 
+    const chosenHeight = penaltyShotHeight;
     const startTs = performance.now();
     const animDur = 820;
     const runResultAnim = (now: number) => {
@@ -1518,6 +1923,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
         outcome: res.outcome,
         kickerCorner: res.kickerCorner,
         gkDive: res.gkDive,
+        height: chosenHeight,
         progress,
         nextState: res.state,
       });
@@ -1543,6 +1949,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
         if (comm) setBroadcastLine(comm);
         matchRef.current = res.state;
         setMatchState(res.state);
+        setPenaltyGkBluff(false);
         controller2DRef.current?.setPenaltyViewState(null);
         setPenaltyAnimResult(null);
       }
@@ -1575,108 +1982,159 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isSpectatorOnline && (
+            <span className="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-extrabold text-emerald-800">
+              Assistindo ao Vivo
+            </span>
+          )}
+          {!remoteConnected && isRemoteMirror && (
+            <span className="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+              Aguardando mandante conectar...
+            </span>
+          )}
+
           {!isFinished && (
             <>
-              <button
-                type="button"
-                onClick={() => setPaused(!paused)}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
-              >
-                {paused ? <Play className="w-3.5 h-3.5 text-emerald-700" /> : <Pause className="w-3.5 h-3.5" />}
-                {paused ? 'Retomar' : 'Pausar'}
-              </button>
+              {!isOnlineRoom && (
+                <button
+                  type="button"
+                  onClick={() => setPaused(!paused)}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  {paused ? <Play className="w-3.5 h-3.5 text-emerald-700" /> : <Pause className="w-3.5 h-3.5" />}
+                  {paused ? 'Retomar' : 'Pausar'}
+                </button>
+              )}
 
               {/* Clean 1x / 2x Speed Control */}
-              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (userPlays) {
-                      if (userIsAway) setAwayAgreed2x(false);
-                      else setHomeAgreed2x(false);
-                    } else {
-                      setHomeAgreed2x(false);
-                      setAwayAgreed2x(false);
-                    }
-                    setSpeedNotice('Ritmo definido em 1x para ambos.');
-                  }}
-                  className={`min-h-[32px] px-2.5 rounded-lg text-xs font-mono font-bold transition-colors ${
-                    effectiveSpeed === 1 ? 'bg-emerald-600 text-white' : 'text-slate-600'
-                  }`}
-                >
-                  1x
-                </button>
+              {!isSpectatorOnline && (
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (userPlays) {
+                        if (userIsAway) {
+                          setAwayAgreed2x(false);
+                          awayAgreed2xRef.current = false;
+                          if (isRemoteAwayOnline && onlineRoomId && currentUid) {
+                            void submitAwayLiveMatchPatch(onlineRoomId, fixture.id, currentUid, {
+                              agreed2xAway: false,
+                            }).catch(() => {});
+                          }
+                        } else {
+                          setHomeAgreed2x(false);
+                          homeAgreed2xRef.current = false;
+                          if (isOnlineRoom && isAuthorityMatch) {
+                            pushLiveAuthoritySnapshot(matchRef.current, true);
+                          }
+                        }
+                      } else {
+                        setHomeAgreed2x(false);
+                        setAwayAgreed2x(false);
+                      }
+                      setSpeedNotice('Ritmo definido em 1x para ambos.');
+                    }}
+                    className={`min-h-[32px] px-2.5 rounded-lg text-xs font-mono font-bold transition-colors ${
+                      effectiveSpeed === 1 ? 'bg-emerald-600 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    1x
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!userPlays) {
-                      const bothOn = homeAgreed2x && awayAgreed2x;
-                      setHomeAgreed2x(!bothOn);
-                      setAwayAgreed2x(!bothOn);
-                      setSpeedNotice(!bothOn ? '2x ativo para ambos.' : 'Ritmo voltou para 1x.');
-                      return;
-                    }
-                    const nextUserVal = !userAgreed2x;
-                    if (userIsAway) setAwayAgreed2x(nextUserVal);
-                    else setHomeAgreed2x(nextUserVal);
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!userPlays) {
+                        const bothOn = homeAgreed2x && awayAgreed2x;
+                        setHomeAgreed2x(!bothOn);
+                        setAwayAgreed2x(!bothOn);
+                        setSpeedNotice(!bothOn ? '2x ativo para ambos.' : 'Ritmo voltou para 1x.');
+                        return;
+                      }
+                      const nextUserVal = !userAgreed2x;
+                      if (userIsAway) {
+                        setAwayAgreed2x(nextUserVal);
+                        awayAgreed2xRef.current = nextUserVal;
+                        if (isRemoteAwayOnline && onlineRoomId && currentUid) {
+                          void submitAwayLiveMatchPatch(onlineRoomId, fixture.id, currentUid, {
+                            agreed2xAway: nextUserVal,
+                          }).catch(() => {});
+                        }
+                      } else {
+                        setHomeAgreed2x(nextUserVal);
+                        homeAgreed2xRef.current = nextUserVal;
+                        if (isOnlineRoom && isAuthorityMatch) {
+                          pushLiveAuthoritySnapshot(matchRef.current, true);
+                        }
+                      }
 
-                    if (!nextUserVal) {
-                      setSpeedNotice('Você voltou o ritmo para 1x.');
-                    } else if (!oppAgreed2x) {
-                      setSpeedNotice(`Pedido de 2x enviado para ${oppClub.identity.shortName}.`);
-                    } else {
-                      setSpeedNotice('Acordo confirmado! Partida em 2x.');
-                    }
-                  }}
-                  className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
-                    effectiveSpeed === 2
-                      ? 'bg-emerald-600 text-white'
-                      : userAgreed2x && !oppAgreed2x
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'text-slate-700 hover:bg-slate-200/70'
-                  }`}
-                >
-                  {effectiveSpeed === 2 ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      2x
-                    </>
-                  ) : userAgreed2x && !oppAgreed2x ? (
-                    <>
-                      <Clock className="w-3.5 h-3.5" />
-                      2x?
-                    </>
-                  ) : (
-                    '2x'
-                  )}
-                </button>
+                      if (!nextUserVal) {
+                        setSpeedNotice('Você voltou o ritmo para 1x.');
+                      } else if (!oppAgreed2x) {
+                        setSpeedNotice(`Pedido de 2x enviado para ${oppClub.identity.shortName}.`);
+                      } else {
+                        setSpeedNotice('Acordo confirmado! Partida em 2x.');
+                      }
+                    }}
+                    className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                      effectiveSpeed === 2
+                        ? 'bg-emerald-600 text-white'
+                        : userAgreed2x && !oppAgreed2x
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'text-slate-700 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {effectiveSpeed === 2 ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        2x
+                      </>
+                    ) : userAgreed2x && !oppAgreed2x ? (
+                      <>
+                        <Clock className="w-3.5 h-3.5" />
+                        2x?
+                      </>
+                    ) : (
+                      '2x'
+                    )}
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setSpeedPanelOpen((v) => !v)}
-                  title="Opções de ritmo e acordo 2x"
-                  className="min-h-[32px] px-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/70"
-                >
-                  {speedPanelOpen ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setSpeedPanelOpen((v) => !v)}
+                    title="Opções de ritmo e acordo 2x"
+                    className="min-h-[32px] px-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/70"
+                  >
+                    {speedPanelOpen ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              )}
             </>
           )}
 
           {isFinished ? (
-            <button
-              type="button"
-              onClick={handleCompleteAndSave}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold whitespace-nowrap"
-            >
-              Salvar Placar & Continuar
-            </button>
-          ) : (
+            isSpectatorOnline ? (
+              <button
+                type="button"
+                onClick={onExitWithoutSave}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold whitespace-nowrap"
+              >
+                Voltar à Sala
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleCompleteAndSave}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold whitespace-nowrap"
+              >
+                Salvar Placar & Continuar
+              </button>
+            )
+          ) : !isOnlineRoom ? (
             <button
               type="button"
               onClick={handleSimulateToEndNow}
@@ -1685,34 +2143,36 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
               <FastForward className="w-4 h-4" />
               Simular Fim
             </button>
-          )}
+          ) : null}
         </div>
       </div>
 
       {/* Expandable Speed / Duration / 2x Agreement Details (Cleanly tucked unless opened or rival requests 2x) */}
-      {!isFinished && (speedPanelOpen || (userPlays && oppAgreed2x && !userAgreed2x)) && (
+      {!isFinished && !isSpectatorOnline && (speedPanelOpen || (userPlays && oppAgreed2x && !userAgreed2x)) && (
         <section className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-bold text-slate-800 tabular-nums">
               Ritmo: {effectiveSpeed}x · Casa ({homeAgreed2x ? '2x' : '1x'}) · Visitante ({awayAgreed2x ? '2x' : '1x'})
             </span>
 
-            <div className="inline-flex p-0.5 bg-slate-100 rounded-lg">
-              {([3, 5, 10] as const).map((dur) => (
-                <button
-                  key={dur}
-                  type="button"
-                  onClick={() => setActiveDuration(dur)}
-                  className={`px-2 py-1 rounded-md text-xs font-mono font-bold ${
-                    activeDuration === dur
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-600'
-                  }`}
-                >
-                  {dur}m
-                </button>
-              ))}
-            </div>
+            {!isOnlineRoom && (
+              <div className="inline-flex p-0.5 bg-slate-100 rounded-lg">
+                {([3, 5, 10] as const).map((dur) => (
+                  <button
+                    key={dur}
+                    type="button"
+                    onClick={() => setActiveDuration(dur)}
+                    className={`px-2 py-1 rounded-md text-xs font-mono font-bold ${
+                      activeDuration === dur
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {dur}m
+                  </button>
+                ))}
+              </div>
+            )}
 
             {speedNotice && (
               <span className="text-emerald-700 font-semibold">{speedNotice}</span>
@@ -1728,8 +2188,21 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (userIsAway) setAwayAgreed2x(true);
-                    else setHomeAgreed2x(true);
+                    if (userIsAway) {
+                      setAwayAgreed2x(true);
+                      awayAgreed2xRef.current = true;
+                      if (isRemoteAwayOnline && onlineRoomId && currentUid) {
+                        void submitAwayLiveMatchPatch(onlineRoomId, fixture.id, currentUid, {
+                          agreed2xAway: true,
+                        }).catch(() => {});
+                      }
+                    } else {
+                      setHomeAgreed2x(true);
+                      homeAgreed2xRef.current = true;
+                      if (isOnlineRoom && isAuthorityMatch) {
+                        pushLiveAuthoritySnapshot(matchRef.current, true);
+                      }
+                    }
                     setSpeedNotice('Velocidade 2x ativada para os dois.');
                   }}
                   className="px-2 py-1 rounded-md bg-emerald-600 text-white font-bold"
@@ -1739,8 +2212,21 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (userIsAway) setHomeAgreed2x(false);
-                    else setAwayAgreed2x(false);
+                    if (userIsAway) {
+                      setAwayAgreed2x(false);
+                      awayAgreed2xRef.current = false;
+                      if (isRemoteAwayOnline && onlineRoomId && currentUid) {
+                        void submitAwayLiveMatchPatch(onlineRoomId, fixture.id, currentUid, {
+                          agreed2xAway: false,
+                        }).catch(() => {});
+                      } else if (!bothHumanOnline) {
+                        setHomeAgreed2x(false);
+                      }
+                    } else {
+                      setHomeAgreed2x(false);
+                      homeAgreed2xRef.current = false;
+                      if (!bothHumanOnline) setAwayAgreed2x(false);
+                    }
                     setSpeedNotice('Pedido recusado. Segue em 1x.');
                   }}
                   className="px-2 py-1 rounded-md bg-rose-600 text-white font-bold"
@@ -1750,7 +2236,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
               </div>
             )}
 
-            {oppIsBot && (
+            {oppIsBot && !isOnlineRoom && (
               <label className="inline-flex items-center gap-1.5 text-slate-600 font-semibold cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -1762,7 +2248,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
               </label>
             )}
 
-            {userPlays && userAgreed2x && !oppAgreed2x && (
+            {!isOnlineRoom && userPlays && userAgreed2x && !oppAgreed2x && (
               <button
                 type="button"
                 onClick={() => {
@@ -1777,24 +2263,26 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                const nextOpp = !oppAgreed2x;
-                if (userIsAway) setHomeAgreed2x(nextOpp);
-                else setAwayAgreed2x(nextOpp);
-                setSpeedNotice(
-                  nextOpp
-                    ? userAgreed2x
-                      ? `Adversário (${oppClub.identity.sigla}) aceitou 2x!`
-                      : `${oppClub.identity.sigla} pediu 2x.`
-                    : `${oppClub.identity.sigla} voltou para 1x.`
-                );
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold whitespace-nowrap"
-            >
-              {oppAgreed2x ? 'Simular Rival Desmarcar 2x' : 'Simular Rival Aceitar 2x'}
-            </button>
+            {!isOnlineRoom && (
+              <button
+                type="button"
+                onClick={() => {
+                  const nextOpp = !oppAgreed2x;
+                  if (userIsAway) setHomeAgreed2x(nextOpp);
+                  else setAwayAgreed2x(nextOpp);
+                  setSpeedNotice(
+                    nextOpp
+                      ? userAgreed2x
+                        ? `Adversário (${oppClub.identity.sigla}) aceitou 2x!`
+                        : `${oppClub.identity.sigla} pediu 2x.`
+                      : `${oppClub.identity.sigla} voltou para 1x.`
+                  );
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold whitespace-nowrap"
+              >
+                {oppAgreed2x ? 'Simular Rival Desmarcar 2x' : 'Simular Rival Aceitar 2x'}
+              </button>
+            )}
           </div>
         </section>
       )}
@@ -1990,13 +2478,23 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleCompleteAndSave}
-            className="min-h-[48px] px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors"
-          >
-            Salvar Placar & Receber
-          </button>
+          {isSpectatorOnline ? (
+            <button
+              type="button"
+              onClick={onExitWithoutSave}
+              className="min-h-[48px] px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors"
+            >
+              Voltar à Sala
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleCompleteAndSave}
+              className="min-h-[48px] px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors"
+            >
+              Salvar Placar & Receber
+            </button>
+          )}
         </section>
       )}
 
@@ -2215,7 +2713,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                   </button>
                 )}
 
-                {arenaMode && (
+                {arenaMode && !isOnlineRoom && (
                   <button
                     type="button"
                     onClick={() => setPaused(!paused)}
@@ -2309,8 +2807,22 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        if (userIsAway) setAwayAgreed2x(!userAgreed2x);
-                        else setHomeAgreed2x(!homeAgreed2x);
+                        const nextVal = !userAgreed2x;
+                        if (userIsAway) {
+                          setAwayAgreed2x(nextVal);
+                          awayAgreed2xRef.current = nextVal;
+                          if (isRemoteAwayOnline && onlineRoomId && currentUid) {
+                            void submitAwayLiveMatchPatch(onlineRoomId, fixture.id, currentUid, {
+                              agreed2xAway: nextVal,
+                            }).catch(() => {});
+                          }
+                        } else {
+                          setHomeAgreed2x(nextVal);
+                          homeAgreed2xRef.current = nextVal;
+                          if (isOnlineRoom && isAuthorityMatch) {
+                            pushLiveAuthoritySnapshot(matchRef.current, true);
+                          }
+                        }
                       }}
                       className={`min-h-[38px] px-2 rounded-lg font-mono font-extrabold border ${
                         effectiveSpeed === 2
@@ -2320,6 +2832,107 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                     >
                       {effectiveSpeed}x
                     </button>
+                  </div>
+
+                  {/* Combos Táticos Rápidos (1 toque) */}
+                  <div>
+                    <p className="text-[11px] font-bold text-slate-300 mb-1.5">Táticas Rápidas (1 toque)</p>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          {
+                            id: 'BLITZ',
+                            label: 'Blitz',
+                            patch: {
+                              playStyle: 'PRESSAO_ALTA',
+                              mentality: 'ULTRAOFENSIVO',
+                              pressure: 'ALTA',
+                              defensiveLine: 'ADIANTADA',
+                              passingStyle: 'MISTO',
+                              attackFocus: 'BALANCED',
+                            },
+                          },
+                          {
+                            id: 'TIKI',
+                            label: 'Tiki-Taka',
+                            patch: {
+                              playStyle: 'TIKI_TAKA',
+                              mentality: 'OFENSIVO',
+                              pressure: 'MEDIA',
+                              defensiveLine: 'ADIANTADA',
+                              passingStyle: 'CURTO',
+                              attackFocus: 'CENTER',
+                            },
+                          },
+                          {
+                            id: 'COUNTER',
+                            label: 'Contra-Golpe',
+                            patch: {
+                              playStyle: 'CONTRA_ATAQUE_RAPIDO',
+                              mentality: 'DEFENSIVO',
+                              pressure: 'BAIXA',
+                              defensiveLine: 'RECUADA',
+                              passingStyle: 'LONGO',
+                              attackFocus: 'COUNTER',
+                            },
+                          },
+                          {
+                            id: 'WINGS',
+                            label: 'Pelos Lados',
+                            patch: {
+                              playStyle: 'ALAS_OFENSIVOS',
+                              mentality: 'OFENSIVO',
+                              pressure: 'MEDIA',
+                              defensiveLine: 'EQUILIBRADA',
+                              passingStyle: 'MISTO',
+                              attackFocus: 'LEFT',
+                            },
+                          },
+                          {
+                            id: 'LOCK',
+                            label: 'Cadeado',
+                            patch: {
+                              playStyle: 'LINHA_BAIXA',
+                              mentality: 'RETRANCA',
+                              pressure: 'BAIXA',
+                              defensiveLine: 'RECUADA',
+                              passingStyle: 'LONGO',
+                              attackFocus: 'COUNTER',
+                            },
+                          },
+                          {
+                            id: 'BALANCED',
+                            label: 'Equilibrado',
+                            patch: {
+                              playStyle: 'POSSE_DE_BOLA',
+                              mentality: 'EQUILIBRADO',
+                              pressure: 'MEDIA',
+                              defensiveLine: 'EQUILIBRADA',
+                              passingStyle: 'CURTO',
+                              attackFocus: 'BALANCED',
+                            },
+                          },
+                        ] as { id: string; label: string; patch: Partial<TeamTactics> }[]
+                      ).map((preset) => {
+                        const isPresetActive =
+                          userTeamState.tactics.playStyle === preset.patch.playStyle &&
+                          userTeamState.tactics.mentality === preset.patch.mentality;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => updateUserTactics(preset.patch)}
+                            className={`min-h-[34px] px-1.5 rounded-lg font-bold text-[10px] border transition-colors ${
+                              isPresetActive
+                                ? 'bg-emerald-500 border-emerald-300 text-slate-950'
+                                : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/15'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   <div>
@@ -2426,6 +3039,8 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                           { id: 'CALM', label: 'Calma & Posse' },
                           { id: 'COUNTER', label: 'Contra-Ataque!' },
                           { id: 'ROAR', label: 'Incendiar Torcida!' },
+                          { id: 'SHOOT_ON_SIGHT', label: 'Chutar de Longe!' },
+                          { id: 'LOCK_BOX', label: 'Fechar Área!' },
                         ] as { id: SidelineShoutKind; label: string }[]
                       ).map((sh) => (
                         <button
@@ -2468,7 +3083,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
               {/* HUD Tenso de Pênalti & Medo (3D atrás do batedor) */}
               {penaltyContext && (
                 <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-col items-center gap-2">
-                  <div className="w-full max-w-md bg-slate-950/92 border border-white/15 rounded-2xl p-3 text-white shadow-2xl backdrop-blur-md space-y-2.5">
+                  <div className="w-full max-w-md bg-slate-950/92 border border-white/15 rounded-2xl p-3 text-white shadow-2xl backdrop-blur-md space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="inline-flex items-center gap-1.5 font-extrabold text-rose-400">
                         <Heart className="w-3.5 h-3.5 animate-ping" />
@@ -2479,16 +3094,56 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                       </span>
                     </div>
 
+                    {matchState.shootout.active && (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono tabular-nums">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-slate-200">{homeClub.identity.sigla}</span>
+                          <div className="flex items-center gap-1">
+                            {Array.from({ length: Math.max(5, matchState.shootout.homeAttempts.length) }).map((_, i) => {
+                              const a = matchState.shootout.homeAttempts[i];
+                              return (
+                                <span
+                                  key={`sh-h-${i}`}
+                                  className={`w-2.5 h-2.5 rounded-full ${
+                                    !a ? 'bg-white/20' : a.scored ? 'bg-emerald-400' : 'bg-rose-500'
+                                  }`}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <span className="font-black text-amber-300">
+                          {matchState.shootout.homeScore} × {matchState.shootout.awayScore}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1">
+                            {Array.from({ length: Math.max(5, matchState.shootout.awayAttempts.length) }).map((_, i) => {
+                              const a = matchState.shootout.awayAttempts[i];
+                              return (
+                                <span
+                                  key={`sh-a-${i}`}
+                                  className={`w-2.5 h-2.5 rounded-full ${
+                                    !a ? 'bg-white/20' : a.scored ? 'bg-emerald-400' : 'bg-rose-500'
+                                  }`}
+                                />
+                              );
+                            })}
+                          </div>
+                          <span className="font-bold text-slate-200">{awayClub.identity.sigla}</span>
+                        </div>
+                      </div>
+                    )}
+
                     {penaltyAnimResult ? (
                       <div className="text-center py-1.5 font-black text-sm text-amber-300">
                         {penaltyAnimResult.outcome === 'GOAL'
                           ? 'NO FUNDO DA REDE!'
                           : penaltyAnimResult.outcome === 'SAVED'
-                          ? 'DEFENDEU O GOLEIRO!'
+                          ? `DEFENDEU ${penaltyContext.gk?.shortName?.toUpperCase() || 'O GOLEIRO'}!`
                           : 'PRA FORA!'}
                       </div>
                     ) : penaltyContext.isUserKicking ? (
-                      <div className="space-y-2">
+                      <div className="space-y-1.5">
                         <div className="grid grid-cols-3 gap-1.5">
                           {(
                             [
@@ -2501,7 +3156,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                               key={c.id}
                               type="button"
                               onClick={() => setPenaltyCornerBias(c.id)}
-                              className={`min-h-[38px] rounded-xl font-bold text-xs border ${
+                              className={`min-h-[36px] rounded-xl font-bold text-xs border ${
                                 penaltyCornerBias === c.id
                                   ? 'bg-amber-400 border-white text-slate-950'
                                   : 'bg-white/10 border-white/15 text-white'
@@ -2511,38 +3166,73 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                             </button>
                           ))}
                         </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              { id: 'LOW', label: 'Rasteiro' },
+                              { id: 'MID', label: 'Meia Altura' },
+                              { id: 'TOP', label: 'No Ângulo' },
+                            ] as const
+                          ).map((h) => (
+                            <button
+                              key={h.id}
+                              type="button"
+                              onClick={() => setPenaltyShotHeight(h.id)}
+                              className={`min-h-[32px] rounded-lg font-bold text-[11px] border ${
+                                penaltyShotHeight === h.id
+                                  ? 'bg-emerald-400 border-white text-slate-950'
+                                  : 'bg-white/5 border-white/15 text-slate-200'
+                              }`}
+                            >
+                              {h.label}
+                            </button>
+                          ))}
+                        </div>
                         <button
                           type="button"
                           onClick={() => executeInteractivePenaltyAction()}
-                          className="w-full min-h-[48px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-lg"
+                          className="w-full min-h-[46px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-lg"
                         >
                           BATER PÊNALTI AGORA!
                         </button>
                       </div>
                     ) : (
                       <div className="space-y-1.5">
-                        <p className="text-[11px] text-slate-300 text-center">
-                          Escolha o canto para o goleiro {penaltyContext.gk?.shortName} saltar:
-                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[11px] text-slate-300">
+                            Escolha o canto para {penaltyContext.gk?.shortName} saltar:
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setPenaltyGkBluff((v) => !v)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold border whitespace-nowrap ${
+                              penaltyGkBluff
+                                ? 'bg-rose-500 border-white text-white'
+                                : 'bg-white/10 border-white/20 text-amber-200 hover:bg-white/15'
+                            }`}
+                          >
+                            {penaltyGkBluff ? 'Catimba Ativa (+Pressão)' : 'Fazer Catimba'}
+                          </button>
+                        </div>
                         <div className="grid grid-cols-3 gap-1.5">
                           <button
                             type="button"
                             onClick={() => executeInteractivePenaltyAction('LEFT')}
-                            className="min-h-[48px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs"
+                            className="min-h-[46px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs"
                           >
                             Pular Esq.
                           </button>
                           <button
                             type="button"
                             onClick={() => executeInteractivePenaltyAction('CENTER')}
-                            className="min-h-[48px] rounded-xl bg-slate-200 hover:bg-white text-slate-950 font-black text-xs"
+                            className="min-h-[46px] rounded-xl bg-slate-200 hover:bg-white text-slate-950 font-black text-xs"
                           >
                             Ficar Meio
                           </button>
                           <button
                             type="button"
                             onClick={() => executeInteractivePenaltyAction('RIGHT')}
-                            className="min-h-[48px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs"
+                            className="min-h-[46px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs"
                           >
                             Pular Dir.
                           </button>
@@ -2708,6 +3398,8 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                           { id: 'PRESSURE', label: 'Pressionar!', icon: Flame },
                           { id: 'CALM', label: 'Calma & Posse', icon: Shield },
                           { id: 'COUNTER', label: 'Contra-Ataque!', icon: Zap },
+                          { id: 'SHOOT_ON_SIGHT', label: 'Chutar de Longe!', icon: Target },
+                          { id: 'LOCK_BOX', label: 'Fechar Área!', icon: Lock },
                           { id: 'ROAR', label: 'Incendiar Torcida!', icon: Megaphone },
                         ] as { id: SidelineShoutKind; label: string; icon: React.ComponentType<{ className?: string }> }[]
                       ).map((sh) => {
@@ -2845,6 +3537,109 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                 <span className="text-xs font-semibold text-emerald-700">
                   {userTeamState.tactics.formation}
                 </span>
+              </div>
+
+              {/* 1-Tap Quick Tactical Combos */}
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold text-slate-500">
+                  Táticas Rápidas (1 toque)
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      {
+                        id: 'BLITZ',
+                        label: 'Blitz',
+                        patch: {
+                          playStyle: 'PRESSAO_ALTA',
+                          mentality: 'ULTRAOFENSIVO',
+                          pressure: 'ALTA',
+                          defensiveLine: 'ADIANTADA',
+                          passingStyle: 'MISTO',
+                          attackFocus: 'BALANCED',
+                        },
+                      },
+                      {
+                        id: 'TIKI',
+                        label: 'Tiki-Taka',
+                        patch: {
+                          playStyle: 'TIKI_TAKA',
+                          mentality: 'OFENSIVO',
+                          pressure: 'MEDIA',
+                          defensiveLine: 'ADIANTADA',
+                          passingStyle: 'CURTO',
+                          attackFocus: 'CENTER',
+                        },
+                      },
+                      {
+                        id: 'COUNTER',
+                        label: 'Contra-Golpe',
+                        patch: {
+                          playStyle: 'CONTRA_ATAQUE_RAPIDO',
+                          mentality: 'DEFENSIVO',
+                          pressure: 'BAIXA',
+                          defensiveLine: 'RECUADA',
+                          passingStyle: 'LONGO',
+                          attackFocus: 'COUNTER',
+                        },
+                      },
+                      {
+                        id: 'WINGS',
+                        label: 'Pelos Lados',
+                        patch: {
+                          playStyle: 'ALAS_OFENSIVOS',
+                          mentality: 'OFENSIVO',
+                          pressure: 'MEDIA',
+                          defensiveLine: 'EQUILIBRADA',
+                          passingStyle: 'MISTO',
+                          attackFocus: 'LEFT',
+                        },
+                      },
+                      {
+                        id: 'LOCK',
+                        label: 'Cadeado',
+                        patch: {
+                          playStyle: 'LINHA_BAIXA',
+                          mentality: 'RETRANCA',
+                          pressure: 'BAIXA',
+                          defensiveLine: 'RECUADA',
+                          passingStyle: 'LONGO',
+                          attackFocus: 'COUNTER',
+                        },
+                      },
+                      {
+                        id: 'BALANCED',
+                        label: 'Equilibrado',
+                        patch: {
+                          playStyle: 'POSSE_DE_BOLA',
+                          mentality: 'EQUILIBRADO',
+                          pressure: 'MEDIA',
+                          defensiveLine: 'EQUILIBRADA',
+                          passingStyle: 'CURTO',
+                          attackFocus: 'BALANCED',
+                        },
+                      },
+                    ] as { id: string; label: string; patch: Partial<TeamTactics> }[]
+                  ).map((preset) => {
+                    const active =
+                      userTeamState.tactics.playStyle === preset.patch.playStyle &&
+                      userTeamState.tactics.mentality === preset.patch.mentality;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => updateUserTactics(preset.patch)}
+                        className={`min-h-[36px] px-2 rounded-xl text-[11px] font-extrabold border transition-colors ${
+                          active
+                            ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/40'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Big Mobile-First Tab Bar */}
@@ -3757,7 +4552,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                   </span>
                 </div>
 
-                {userPlays && !oppHalftimeReady && (
+                {!isOnlineRoom && userPlays && !oppHalftimeReady && (
                   <button
                     type="button"
                     onClick={() => setOppHalftimeReady(true)}
@@ -3776,6 +4571,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                 Oculto ao rival até o 2º tempo iniciar.
               </span>
               {(stagedSubsCount > 0 ||
+                Boolean(userHalftimeDraft.pepTalk) ||
                 Boolean(
                   userHalftimeDraft.tacticsPatch &&
                     Object.keys(userHalftimeDraft.tacticsPatch).length > 0
@@ -3830,6 +4626,67 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
 
                 {/* Scrollable Body */}
                 <div className="p-4 sm:p-6 overflow-y-auto space-y-4 text-xs flex-1">
+                  {/* Preleção no Intervalo */}
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="font-extrabold text-emerald-950 inline-flex items-center gap-1.5">
+                        <Megaphone className="w-3.5 h-3.5 text-emerald-700" />
+                        Preleção no Vestiário
+                      </p>
+                      <span className="text-[11px] font-semibold text-emerald-800">
+                        Bônus para o 2º tempo
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {(
+                        [
+                          {
+                            id: 'ENERGY_CALM',
+                            title: 'Acalmar & Fôlego',
+                            hint: '+6% Energia · -Nervosismo',
+                          },
+                          {
+                            id: 'ALL_OUT_FIRE',
+                            title: 'Raça Máxima!',
+                            hint: '+10 Confiança ofensiva',
+                          },
+                          {
+                            id: 'DEFENSE_FOCUS',
+                            title: 'Foco Defensivo',
+                            hint: '+6 Confiança · +Concentração',
+                          },
+                        ] as { id: HalftimePepTalkKind; title: string; hint: string }[]
+                      ).map((talk) => {
+                        const selected = userHalftimeDraft.pepTalk === talk.id;
+                        return (
+                          <button
+                            key={talk.id}
+                            type="button"
+                            onClick={() =>
+                              setUserHalftimeDraft((prev) => ({
+                                ...prev,
+                                pepTalk: prev.pepTalk === talk.id ? undefined : talk.id,
+                              }))
+                            }
+                            className={`px-3 py-2 rounded-xl border text-left transition-colors ${
+                              selected
+                                ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                                : 'bg-white border-emerald-200 text-slate-800 hover:border-emerald-400'
+                            }`}
+                          >
+                            <p className="font-extrabold text-[11px]">{talk.title}</p>
+                            <p
+                              className={`text-[10px] mt-0.5 ${
+                                selected ? 'text-emerald-100' : 'text-slate-500'
+                              }`}
+                            >
+                              {talk.hint}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   {halftimeTab === 'FORMATION' && (
                     <div className="space-y-3">
                       <p className="font-bold text-slate-700">
@@ -4115,7 +4972,7 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                       : `Confirmado! Aguardando adversário (${halftimeSecondsLeft}s)`
                     : 'Confirmar e Voltar para o 2º Tempo'}
                 </button>
-              ) : (
+              ) : isAuthorityMatch ? (
                 <button
                   type="button"
                   onClick={commitHalftimeAndStartSecondHalf}
@@ -4123,6 +4980,10 @@ export const Match25DView: React.FC<Match25DViewProps> = ({
                 >
                   Iniciar 2º Tempo Agora
                 </button>
+              ) : (
+                <div className="w-full text-center text-xs font-bold text-slate-600 py-2">
+                  Aguardando os treinadores retornarem para o 2º tempo ({halftimeSecondsLeft}s)...
+                </div>
               )}
             </div>
           </div>

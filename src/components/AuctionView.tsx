@@ -23,6 +23,7 @@ import {
   createAuctionState,
   getAuctionBuyNowPriceM,
   getRoomTeamSize,
+  isHumanClub,
   resolveAuctionCardForBots,
   selectBotAuctionBid,
   switchRoomToClassicAuction,
@@ -33,17 +34,25 @@ import { playBidFx, playGavelFx, playRewardChimeFx } from '../utils/sound';
 interface AuctionViewProps {
   room: Room;
   userClub: Club;
+  currentUid?: string;
   onUpdateRoom: (updater: (r: Room) => Room) => void;
   onFinalizeAuction: (draftForUser?: boolean) => void;
   onBack: () => void;
   onOpenDemo?: () => void;
 }
 
-const AUCTION_3X_CONFIG = {
+const AUCTION_LOCAL_CONFIG = {
   label: '3x Relâmpago (1.1s)',
   durationMs: 1100,
   botInitialMs: 260,
   botRetryMs: 130,
+};
+
+const AUCTION_ONLINE_CONFIG = {
+  label: 'Online Sincronizado (2.2s)',
+  durationMs: 2200,
+  botInitialMs: 520,
+  botRetryMs: 260,
 };
 
 function getGroupOfPos(pos: string): 'GOL' | 'DEF' | 'MEI' | 'ATA' {
@@ -56,12 +65,15 @@ function getGroupOfPos(pos: string): 'GOL' | 'DEF' | 'MEI' | 'ATA' {
 export const AuctionView: React.FC<AuctionViewProps> = ({
   room,
   userClub,
+  currentUid,
   onUpdateRoom,
   onFinalizeAuction,
   onBack,
   onOpenDemo,
 }) => {
   const { auction } = room;
+  const isOnlineRoom = Boolean(room.isMultiplayerFriendRoom);
+  const isOnlineHost = !isOnlineRoom || !room.hostUid || !currentUid || room.hostUid === currentUid;
   const targetSize = getRoomTeamSize(room);
   const formationsList = getFormationsForTeamSize(targetSize);
   const noCardsResolvedYet =
@@ -70,7 +82,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
   const [auctionBanner, setAuctionBanner] = useState<string | null>(null);
   const [lastActivity, setLastActivity] = useState<string | null>(null);
   const [showTutorial, setShowTutorial] = useState<boolean>(
-    () => !auction.finalized && noCardsResolvedYet
+    () => !isOnlineRoom && !auction.finalized && noCardsResolvedYet
   );
   const showTutorialRef = useRef(showTutorial);
   showTutorialRef.current = showTutorial;
@@ -80,13 +92,13 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
   useEffect(() => {
     if (lastTutorialRoomIdRef.current !== room.id) {
       lastTutorialRoomIdRef.current = room.id;
-      if (!auction.finalized && noCardsResolvedYet) {
+      if (!isOnlineRoom && !auction.finalized && noCardsResolvedYet) {
         setShowTutorial(true);
       }
     }
-  }, [room.id, auction.finalized, noCardsResolvedYet]);
+  }, [room.id, isOnlineRoom, auction.finalized, noCardsResolvedYet]);
 
-  const speedCfg = AUCTION_3X_CONFIG;
+  const speedCfg = isOnlineRoom ? AUCTION_ONLINE_CONFIG : AUCTION_LOCAL_CONFIG;
   const speedCfgRef = useRef(speedCfg);
   speedCfgRef.current = speedCfg;
 
@@ -102,17 +114,29 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
   const prevPlayersCountRef = useRef(userClub.players.length);
   const hasAutoExitedRef = useRef(false);
 
-  const cardDeadlineRef = useRef<number>(Date.now() + speedCfg.durationMs);
+  const initialDeadline =
+    isOnlineRoom && auction.cardEndsAt
+      ? auction.cardEndsAt
+      : Date.now() + speedCfg.durationMs;
+  const cardDeadlineRef = useRef<number>(initialDeadline);
   const botReadyAtRef = useRef<number>(Date.now() + speedCfg.botInitialMs);
   const lastBidSigRef = useRef<string>('');
   const resolvingCardIdRef = useRef<string>('');
-  const [remainingMs, setRemainingMs] = useState<number>(speedCfg.durationMs);
+  const [remainingMs, setRemainingMs] = useState<number>(
+    Math.max(0, initialDeadline - Date.now())
+  );
 
   const currentCardObj = auction.cardLots[auction.activeCardIndex];
   const currentActiveCardId = currentCardObj?.id ?? '';
   const currentCardBidSig = currentCardObj
-    ? `${currentCardObj.id}:${currentCardObj.currentBidM}:${currentCardObj.leadingClubId ?? ''}`
+    ? `${currentCardObj.id}:${currentCardObj.currentBidM}:${currentCardObj.leadingClubId ?? ''}:${auction.cardEndsAt ?? 0}`
     : '';
+
+  const humanClubs = room.clubs.filter((c) => isHumanClub(c));
+  const allHumansCompletedSquad =
+    humanClubs.length > 0 && humanClubs.every((c) => c.players.length >= targetSize);
+  const allLotsSettled =
+    auction.cardLots.length > 0 && auction.cardLots.every((c) => c.resolved);
 
   useEffect(() => {
     if (userClub.players.length > prevPlayersCountRef.current) {
@@ -123,22 +147,41 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
         playRewardChimeFx();
         setAuctionBanner(
           userClub.players.length >= targetSize
-            ? `${newest.shortName} contratado! ${targetSize}/${targetSize} completos — entrando no campeonato!`
+            ? isOnlineRoom
+              ? `${newest.shortName} contratado! ${targetSize}/${targetSize} completos — aguardando fim do leilão!`
+              : `${newest.shortName} contratado! ${targetSize}/${targetSize} completos — entrando no campeonato!`
             : `${newest.shortName} (${newest.position} · ${newest.ovr}) contratado! (${userClub.players.length}/${targetSize})`
         );
       }
     }
     prevPlayersCountRef.current = userClub.players.length;
-  }, [userClub.players, targetSize]);
+  }, [userClub.players, targetSize, isOnlineRoom]);
 
-  // Mandatory rule: Anyone completing targetSize (5 or 11) players exits the auction immediately
+  // Solo mode: completing targetSize exits auction immediately.
+  // Online friend room: wait until ALL human clubs reach targetSize OR all lots resolve!
   useEffect(() => {
     if (auction.finalized || hasAutoExitedRef.current) return;
-    if (userClub.players.length >= targetSize) {
+    if (!isOnlineRoom) {
+      if (userClub.players.length >= targetSize) {
+        hasAutoExitedRef.current = true;
+        onFinalizeAuctionRef.current(false);
+      }
+      return;
+    }
+
+    if ((allHumansCompletedSquad || allLotsSettled) && isOnlineHost) {
       hasAutoExitedRef.current = true;
       onFinalizeAuctionRef.current(false);
     }
-  }, [auction.finalized, userClub.players.length, targetSize]);
+  }, [
+    auction.finalized,
+    userClub.players.length,
+    targetSize,
+    isOnlineRoom,
+    isOnlineHost,
+    allHumansCompletedSquad,
+    allLotsSettled,
+  ]);
 
   useEffect(() => {
     if (!auctionBanner) return;
@@ -154,11 +197,15 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
       resolvingCardIdRef.current = '';
       const now = Date.now();
       const cfg = speedCfgRef.current;
-      cardDeadlineRef.current = now + cfg.durationMs;
+      const syncedDeadline =
+        isOnlineRoom && auction.cardEndsAt
+          ? auction.cardEndsAt
+          : now + cfg.durationMs;
+      cardDeadlineRef.current = syncedDeadline;
       botReadyAtRef.current = now + cfg.botInitialMs;
-      setRemainingMs(cfg.durationMs);
+      setRemainingMs(Math.max(0, syncedDeadline - now));
     }
-  }, [auction.finalized, currentActiveCardId, currentCardBidSig]);
+  }, [auction.finalized, auction.cardEndsAt, currentActiveCardId, currentCardBidSig, isOnlineRoom]);
 
   const resetTimerNow = () => {
     const now = Date.now();
@@ -171,7 +218,9 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 
   const handleCloseTutorial = () => {
     setShowTutorial(false);
-    resetTimerNow();
+    if (!isOnlineRoom) {
+      resetTimerNow();
+    }
   };
 
   // Self-heal if room loaded with empty cardLots or inactive flag while not finalized
@@ -207,20 +256,23 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
     }
   }, [auction.finalized, auction.isOpen, auction.cardLots]);
 
-  // Smooth 120ms wall-clock loop driven synchronously from roomRef (PAUSES while Tutorial is open!)
+  // Smooth 120ms wall-clock loop driven synchronously from roomRef
+  // Solo mode pauses while Tutorial is open; online friend rooms follow shared room clock!
   useEffect(() => {
     if (auction.finalized) return;
 
     const timer = setInterval(() => {
-      if (showTutorialRef.current) {
+      const r = roomRef.current;
+      if (!r || r.auction.finalized) return;
+      const online = Boolean(r.isMultiplayerFriendRoom);
+      const isDriver = !online || !r.hostUid || !currentUid || r.hostUid === currentUid;
+
+      if (!online && showTutorialRef.current) {
         const cfg = speedCfgRef.current;
         cardDeadlineRef.current = Date.now() + cfg.durationMs;
         botReadyAtRef.current = Date.now() + cfg.botInitialMs;
         return;
       }
-
-      const r = roomRef.current;
-      if (!r || r.auction.finalized) return;
 
       const cards = r.auction.cardLots;
       if (!cards || cards.length === 0) return;
@@ -240,15 +292,19 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 
       const now = Date.now();
       const cfg = speedCfgRef.current;
-      const msLeft = Math.max(0, cardDeadlineRef.current - now);
+      const targetDeadline =
+        online && r.auction.cardEndsAt ? r.auction.cardEndsAt : cardDeadlineRef.current;
+      const msLeft = Math.max(0, targetDeadline - now);
       setRemainingMs(msLeft);
 
       const roomBudget = r.startingBudgetM ?? 500;
+      const overdueFallback = online && now - targetDeadline > 4500;
 
-      // Case 1: Countdown finished -> settle card and advance
-      if (msLeft <= 0 && resolvingCardIdRef.current !== currentCard.id) {
+      // Case 1: Countdown finished -> settle card and advance (only host/driver or fallback after 4.5s)
+      if (msLeft <= 0 && (isDriver || overdueFallback) && resolvingCardIdRef.current !== currentCard.id) {
         resolvingCardIdRef.current = currentCard.id;
-        cardDeadlineRef.current = now + cfg.durationMs;
+        const nextDeadline = now + cfg.durationMs;
+        cardDeadlineRef.current = nextDeadline;
         botReadyAtRef.current = now + cfg.botInitialMs;
         setRemainingMs(cfg.durationMs);
 
@@ -257,7 +313,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
           const prevCards = [...prev.auction.cardLots];
           const idx = Math.max(0, Math.min(prev.auction.activeCardIndex, prevCards.length - 1));
           const card = prevCards[idx];
-          if (!card || card.resolved) return prev;
+          if (!card || card.id !== currentCard.id || card.resolved) return prev;
 
           const resolvedCard = { ...card, secondsLeft: 0, resolved: true };
           prevCards[idx] = resolvedCard;
@@ -299,14 +355,15 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
               secondsRemaining: 0,
               cardLots: prevCards,
               activeCardIndex: finalIdx,
+              cardEndsAt: Date.now() + cfg.durationMs,
             },
           };
         });
         return;
       }
 
-      // Case 2: Bot bid window
-      if (resolvingCardIdRef.current !== currentCard.id && msLeft > 150 && now >= botReadyAtRef.current) {
+      // Case 2: Bot bid window (only host/driver runs bot bidding in online mode)
+      if (isDriver && resolvingCardIdRef.current !== currentCard.id && msLeft > 220 && now >= botReadyAtRef.current) {
         const bidChance = currentCard.leadingClubId
           ? msLeft < cfg.durationMs * 0.45
             ? 0.78
@@ -325,8 +382,9 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
           });
 
           if (botDecision) {
-            lastBidSigRef.current = `${currentCard.id}:${botDecision.bidAmountM}:${botDecision.bot.id}`;
-            cardDeadlineRef.current = now + cfg.durationMs;
+            const nextDeadline = now + cfg.durationMs;
+            lastBidSigRef.current = `${currentCard.id}:${botDecision.bidAmountM}:${botDecision.bot.id}:${nextDeadline}`;
+            cardDeadlineRef.current = nextDeadline;
             botReadyAtRef.current = now + cfg.botInitialMs;
             setRemainingMs(cfg.durationMs);
             playBidFx();
@@ -340,7 +398,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 
               const prevTargetSize = getRoomTeamSize(prev);
               const botClub = prev.clubs.find((c) => c.id === botDecision.bot.id);
-              if (!botClub || botClub.players.length >= prevTargetSize) return prev;
+              if (!botClub || isHumanClub(botClub) || botClub.players.length >= prevTargetSize) return prev;
               if (botClub.budgetM < botDecision.bidAmountM) return prev;
               if (card.leadingClubId && botDecision.bidAmountM <= card.currentBidM) return prev;
               if (card.leadingClubId === botClub.id) return prev;
@@ -358,6 +416,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                 auction: {
                   ...prev.auction,
                   cardLots: prevCards,
+                  cardEndsAt: Date.now() + cfg.durationMs,
                 },
               };
             });
@@ -370,11 +429,11 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
     }, 120);
 
     return () => clearInterval(timer);
-  }, [auction.finalized, userClub.id]);
+  }, [auction.finalized, userClub.id, currentUid]);
 
   // Standard increment bid
   const placeCardBid = (cardId: string, incrementM: number) => {
-    if (showTutorial || userClub.players.length >= targetSize) return;
+    if ((!isOnlineRoom && showTutorial) || userClub.players.length >= targetSize) return;
     const currentCard = auction.cardLots[auction.activeCardIndex];
     if (!currentCard || currentCard.id !== cardId || currentCard.resolved || auction.finalized) {
       return;
@@ -386,9 +445,10 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 
     const now = Date.now();
     const cfg = speedCfgRef.current;
-    lastBidSigRef.current = `${currentCard.id}:${nextBidTarget}:${userClub.id}`;
+    const nextDeadline = now + cfg.durationMs;
+    lastBidSigRef.current = `${currentCard.id}:${nextBidTarget}:${userClub.id}:${nextDeadline}`;
     resolvingCardIdRef.current = '';
-    cardDeadlineRef.current = now + cfg.durationMs;
+    cardDeadlineRef.current = nextDeadline;
     botReadyAtRef.current = now + cfg.botInitialMs;
     setRemainingMs(cfg.durationMs);
     playBidFx();
@@ -419,6 +479,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
         auction: {
           ...prev.auction,
           cardLots: updatedCards,
+          cardEndsAt: Date.now() + cfg.durationMs,
         },
       };
     });
@@ -426,7 +487,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 
   // Instant Buyout: win the active card right now with zero countdown wait
   const buyNowActiveCard = (cardId: string, buyNowPriceM: number) => {
-    if (showTutorial || userClub.players.length >= targetSize) return;
+    if ((!isOnlineRoom && showTutorial) || userClub.players.length >= targetSize) return;
     const currentCard = auction.cardLots[auction.activeCardIndex];
     if (!currentCard || currentCard.id !== cardId || currentCard.resolved || auction.finalized) {
       return;
@@ -440,6 +501,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
       `Você arrematou ${currentCard.player.shortName} (${currentCard.player.ovr}) na hora por ${formatMoneyM(buyNowPriceM)}`
     );
 
+    const cfg = speedCfgRef.current;
     onUpdateRoom((prev) => {
       if (prev.auction.finalized) return prev;
       const idx = prev.auction.activeCardIndex;
@@ -487,6 +549,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
           ...prev.auction,
           cardLots: updatedCards,
           activeCardIndex: nextIdx,
+          cardEndsAt: Date.now() + cfg.durationMs,
         },
       };
     });
@@ -711,7 +774,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-emerald-200 inline-flex items-center gap-1.5">
                   <BookOpen className="w-4 h-4" />
-                  Cronômetro Pausado
+                  {isOnlineRoom ? 'Sala Online · Relógio Sincronizado' : 'Cronômetro Pausado'}
                 </p>
                 <h3 id="auction-tutorial-title" className="text-xl font-extrabold mt-0.5">
                   Regras do Leilão
@@ -832,12 +895,12 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
       {/* Speed, Mode Switch & Auto-Fill OVR 76 Bar */}
       <section className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Fixed 3x Speed Indicator */}
+          {/* Fixed 3x / Online Speed Indicator */}
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-slate-600">Ritmo:</span>
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold whitespace-nowrap shrink-0">
               <Zap className="w-3.5 h-3.5 text-amber-300" />
-              3x Sempre Ativo (1.1s)
+              {speedCfg.label}
             </span>
             <span className="text-xs text-slate-500 font-mono tabular-nums">
               {unresolvedCardsCount} restantes · {userClub.players.length}/{targetSize} contratados
@@ -846,7 +909,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
 
           {/* Primary Smart Actions */}
           <div className="flex flex-wrap items-center gap-2">
-            {!auction.finalized && !auction.expressMode && (
+            {!isOnlineRoom && !auction.finalized && !auction.expressMode && (
               <button
                 type="button"
                 onClick={handleActivateExpress}
@@ -856,7 +919,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                 Ativar Top 4 ({top4TotalExpected} Craques)
               </button>
             )}
-            {!auction.finalized && auction.expressMode && noCardsResolvedYet && (
+            {!isOnlineRoom && !auction.finalized && auction.expressMode && noCardsResolvedYet && (
               <button
                 type="button"
                 onClick={handleSwitchClassic}
@@ -865,24 +928,32 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                 Modo Completo (Todas as Cartas)
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (auction.finalized) {
-                  onBack();
-                } else {
-                  onFinalizeAuction(false);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
-            >
-              <FastForward className="w-4 h-4 shrink-0" />
-              {auction.finalized
-                ? 'Entrar no Campeonato'
-                : userClub.players.length >= targetSize || allCardsResolved
-                ? 'Concluir & Entrar no Painel'
-                : 'Concluir (Completar c/ OVR 76)'}
-            </button>
+            {(!isOnlineRoom || auction.finalized || allLotsSettled || allHumansCompletedSquad) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (auction.finalized) {
+                    onBack();
+                  } else {
+                    onFinalizeAuction(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
+              >
+                <FastForward className="w-4 h-4 shrink-0" />
+                {auction.finalized
+                  ? 'Entrar no Campeonato'
+                  : userClub.players.length >= targetSize || allCardsResolved
+                  ? 'Concluir & Entrar no Painel'
+                  : 'Concluir (Completar c/ OVR 76)'}
+              </button>
+            )}
+            {isOnlineRoom && !auction.finalized && !allLotsSettled && !allHumansCompletedSquad && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold whitespace-nowrap">
+                <Clock className="w-3.5 h-3.5" />
+                Leilão online sincronizado (sem pular)
+              </span>
+            )}
           </div>
         </div>
 
@@ -937,7 +1008,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                 </div>
                 <div
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-xs font-extrabold tabular-nums shrink-0 transition-transform ${
-                    showTutorial
+                    !isOnlineRoom && showTutorial
                       ? 'bg-slate-700 text-amber-200'
                       : remainingMs < 550
                       ? 'bg-rose-500 text-white scale-105 ring-2 ring-rose-300/70'
@@ -947,7 +1018,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                   }`}
                 >
                   <Clock className="w-3.5 h-3.5 shrink-0" />
-                  <span>{showTutorial ? 'Pausado' : `${displaySeconds}s`}</span>
+                  <span>{!isOnlineRoom && showTutorial ? 'Pausado' : `${displaySeconds}s`}</span>
                 </div>
               </div>
 
@@ -956,7 +1027,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                   className={`h-full transition-all duration-100 ${
                     remainingMs < 900 ? 'bg-rose-500' : 'bg-amber-400'
                   }`}
-                  style={{ width: `${showTutorial ? 100 : countdownPercent}%` }}
+                  style={{ width: `${!isOnlineRoom && showTutorial ? 100 : countdownPercent}%` }}
                 />
               </div>
 
@@ -1061,7 +1132,9 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
               {userClub.players.length >= targetSize ? (
                 <div className="p-3.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-center text-xs font-bold text-emerald-200 inline-flex items-center justify-center gap-2 w-full">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  Você completou {targetSize}/{targetSize} jogadores e saiu do leilão!
+                  {isOnlineRoom
+                    ? `Você completou ${targetSize}/${targetSize} jogadores! Aguardando demais técnicos terminarem a disputa...`
+                    : `Você completou ${targetSize}/${targetSize} jogadores e saiu do leilão!`}
                 </div>
               ) : isUserLeadingActiveCard ? (
                 <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-center text-xs font-bold text-emerald-300 inline-flex items-center justify-center gap-2 w-full">
@@ -1074,7 +1147,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                     {bidIncrements.map((inc, btnIdx) => {
                       const target = activeCard.currentBidM + inc;
                       const canBid =
-                        !showTutorial &&
+                        (isOnlineRoom || !showTutorial) &&
                         !auction.finalized &&
                         !activeCard.resolved &&
                         userClub.players.length < targetSize &&
@@ -1104,7 +1177,7 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                   <button
                     type="button"
                     disabled={
-                      showTutorial ||
+                      (!isOnlineRoom && showTutorial) ||
                       auction.finalized ||
                       activeCard.resolved ||
                       userClub.players.length >= targetSize ||
@@ -1119,42 +1192,48 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                 </div>
               )}
 
-              {/* Fast-Forward / Smart Skip Bar */}
-              <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
+              {/* Fast-Forward / Smart Skip Bar (Solo mode only; disabled in Online Friend Rooms) */}
+              {!isOnlineRoom ? (
+                <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        fastForwardCards(
+                          (p) =>
+                            groupNeeds.ownedByGroup[getGroupOfPos(p.position)] <
+                            groupNeeds.targetByGroup[getGroupOfPos(p.position)],
+                          'Pulo para vaga aberta'
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      Próxima Vaga
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fastForwardCards((p) => p.ovr >= 85, 'Pulo para Lenda 85+')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <FastForward className="w-3.5 h-3.5 shrink-0" />
+                      Próximo Lenda (85+)
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      fastForwardCards(
-                        (p) =>
-                          groupNeeds.ownedByGroup[getGroupOfPos(p.position)] <
-                          groupNeeds.targetByGroup[getGroupOfPos(p.position)],
-                        'Pulo para vaga aberta'
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold whitespace-nowrap shrink-0 transition-colors"
+                    onClick={() => fastForwardCards(() => true, 'Carta pulada')}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 font-bold whitespace-nowrap shrink-0 transition-colors"
                   >
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    Próxima Vaga
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fastForwardCards((p) => p.ovr >= 85, 'Pulo para Lenda 85+')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    <FastForward className="w-3.5 h-3.5 shrink-0" />
-                    Próximo Lenda (85+)
+                    <span>Pular Carta</span>
+                    <SkipForward className="w-3.5 h-3.5 shrink-0" />
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => fastForwardCards(() => true, 'Carta pulada')}
-                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 font-bold whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <span>Pular Carta</span>
-                  <SkipForward className="w-3.5 h-3.5 shrink-0" />
-                </button>
-              </div>
+              ) : (
+                <div className="pt-2 border-t border-slate-800 text-center text-[11px] font-semibold text-emerald-300">
+                  Sala Online · Todos os amigos acompanham cada carta no mesmo relógio ({displaySeconds}s)
+                </div>
+              )}
             </section>
           ) : (
             <section className="bg-[#0B1524] text-white rounded-3xl p-6 text-center space-y-4">
@@ -1229,7 +1308,10 @@ export const AuctionView: React.FC<AuctionViewProps> = ({
                       }`}
                     >
                       <span className="text-xs font-bold text-slate-800 truncate">
-                        {bot.identity.shortName}
+                        {bot.identity.shortName}{' '}
+                        {bot.ownerUid ? (
+                          <span className="text-[10px] font-extrabold text-emerald-700">· Amigo</span>
+                        ) : null}
                       </span>
                       <div className="text-right shrink-0 font-mono tabular-nums">
                         <span

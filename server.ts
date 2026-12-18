@@ -83,6 +83,58 @@ async function synthesizeCalmMaleNarration(text: string): Promise<Buffer> {
   throw lastErr instanceof Error ? lastErr : new Error('Failed to generate narration audio.');
 }
 
+async function synthesizeDrawAnnouncerVoice(text: string): Promise<Buffer> {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('GEMINI_API_KEY is not configured on the server.');
+  }
+
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const interaction = await audioAi.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style:
+                  'Deep, firm, authoritative Brazilian male television sports anchor announcing an official football championship draw in Portuguese (pt-BR). Confident, crisp broadcast studio cadence with dramatic emphasis on club names.',
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: 'pt-BR',
+              voice: 'Charon',
+            },
+          ],
+        },
+        store: false,
+      });
+
+      const audio = interaction.output_audio;
+      if (!audio?.data) {
+        throw new Error('Empty audio payload returned by draw TTS model.');
+      }
+
+      return Buffer.from(audio.data, 'base64');
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+  }
+
+  throw lastErr instanceof Error ? lastErr : new Error('Failed to generate draw announcer audio.');
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '32kb' }));
@@ -141,6 +193,64 @@ async function startServer() {
       const message =
         err instanceof Error ? err.message : 'Não foi possível gerar a narração agora.';
       console.error('[tutorial-tts]', message);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/draw-tts', async (req: Request, res: Response) => {
+    const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const clipId = typeof req.body?.clipId === 'string' ? req.body.clipId.trim() : 'DRAW';
+
+    if (!rawText || rawText.length > 900) {
+      res.status(400).json({ error: 'Texto de sorteio inválido.' });
+      return;
+    }
+
+    const cacheKey = crypto
+      .createHash('sha256')
+      .update(`draw-charon-v1:${clipId}:${rawText}`)
+      .digest('hex');
+
+    const cached = ttsCache.get(cacheKey);
+    if (cached) {
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      res.send(cached);
+      return;
+    }
+
+    const diskPath = path.join(DISK_CACHE_DIR, `${cacheKey}.wav`);
+    try {
+      const diskBuf = await fs.promises.readFile(diskPath);
+      ttsCache.set(cacheKey, diskBuf);
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      res.send(diskBuf);
+      return;
+    } catch {
+      // Cache miss on disk
+    }
+
+    try {
+      let pending = inFlightRequests.get(cacheKey);
+      if (!pending) {
+        pending = synthesizeDrawAnnouncerVoice(rawText);
+        inFlightRequests.set(cacheKey, pending);
+      }
+
+      const wavBuffer = await pending;
+      ttsCache.set(cacheKey, wavBuffer);
+      inFlightRequests.delete(cacheKey);
+      void fs.promises.writeFile(diskPath, wavBuffer).catch(() => {});
+
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      res.send(wavBuffer);
+    } catch (err) {
+      inFlightRequests.delete(cacheKey);
+      const message =
+        err instanceof Error ? err.message : 'Não foi possível gerar a locução do sorteio agora.';
+      console.error('[draw-tts]', message);
       res.status(500).json({ error: message });
     }
   });

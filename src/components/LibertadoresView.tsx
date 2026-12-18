@@ -7,6 +7,7 @@ import {
   Flame,
   Play,
   ShieldCheck,
+  Sparkles,
   Trophy,
 } from 'lucide-react';
 import { ClubIdentity, LibertadoresMatch, LibertadoresState } from '../types/game';
@@ -18,11 +19,13 @@ interface LibertadoresViewProps {
   countdownSeconds?: number;
   userQualified?: boolean;
   isMainLayout?: boolean;
+  isOnlineRoom?: boolean;
   onGenerateFromRooms: () => void;
   onSimulateGroupRound?: () => void;
   onSimulateGroups: () => void;
   onAdvanceKnockout: () => void;
   onPlayKnockoutMatch?: (match: LibertadoresMatch) => void;
+  onOpenDraw?: () => void;
   onBack: () => void;
 }
 
@@ -239,11 +242,13 @@ export const LibertadoresView: React.FC<LibertadoresViewProps> = ({
   countdownSeconds = 0,
   userQualified = false,
   isMainLayout = false,
+  isOnlineRoom = false,
   onGenerateFromRooms,
   onSimulateGroupRound,
   onSimulateGroups,
   onAdvanceKnockout,
   onPlayKnockoutMatch,
+  onOpenDraw,
   onBack,
 }) => {
   const isInGroupsPhase = libertadores.phase === 'GROUPS';
@@ -407,7 +412,18 @@ export const LibertadoresView: React.FC<LibertadoresViewProps> = ({
             </div>
           )}
 
-          {!libertadores.active && (
+          {libertadores.active && libertadores.drawCeremony && onOpenDraw && (
+            <button
+              type="button"
+              onClick={onOpenDraw}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-extrabold whitespace-nowrap transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+              Ver Sorteio
+            </button>
+          )}
+
+          {!isOnlineRoom && !libertadores.active && (
             <button
               type="button"
               onClick={onGenerateFromRooms}
@@ -418,7 +434,7 @@ export const LibertadoresView: React.FC<LibertadoresViewProps> = ({
             </button>
           )}
 
-          {libertadores.active && libertadores.phase === 'GROUPS' && (
+          {!isOnlineRoom && libertadores.active && libertadores.phase === 'GROUPS' && (
             <>
               {onSimulateGroupRound && (
                 <button
@@ -440,7 +456,8 @@ export const LibertadoresView: React.FC<LibertadoresViewProps> = ({
             </>
           )}
 
-          {libertadores.active &&
+          {!isOnlineRoom &&
+            libertadores.active &&
             ['PLAYOFF_16', 'QUARTAS', 'SEMI', 'FINAL'].includes(libertadores.phase) && (
               <button
                 type="button"
@@ -456,7 +473,7 @@ export const LibertadoresView: React.FC<LibertadoresViewProps> = ({
               </button>
             )}
 
-          {libertadores.phase === 'FINISHED' && (
+          {!isOnlineRoom && libertadores.phase === 'FINISHED' && (
             <button
               type="button"
               onClick={onGenerateFromRooms}

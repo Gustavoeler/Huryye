@@ -20,6 +20,8 @@ import {
   ClubIdentity,
   CompetitionType,
   CycleReport,
+  DrawCeremonyState,
+  DrawMatchPair,
   FormationId,
   LibertadoresGroupEntry,
   LibertadoresMatch,
@@ -334,11 +336,11 @@ export function getMarketFreeAgentPriceM(
   const baseScale = Math.max(0.25, startingBudgetM / 500);
   const extraBudgetBoost =
     startingBudgetM > 500 ? 1 + (startingBudgetM - 500) / 2000 : 1;
-  const sizeBoost = targetSize === 5 ? 1.45 : 1.08;
-  const ovrPremium = 1.52 + Math.max(0, ovr - 74) * 0.02;
+  const sizeBoost = targetSize === 5 ? 1.38 : 1.05;
+  const ovrPremium = 1.34 + Math.max(0, ovr - 74) * 0.017;
   const raw =
     getOvrValuation500M(ovr) * baseScale * extraBudgetBoost * sizeBoost * ovrPremium;
-  const minFloor = Math.round(22 * baseScale * (targetSize === 5 ? 1.3 : 1));
+  const minFloor = Math.round(18 * baseScale * (targetSize === 5 ? 1.28 : 1));
   return Math.max(minFloor, Math.round(raw));
 }
 
@@ -362,7 +364,7 @@ export function createMarketListingsForRoom(
       const key = p.name.toLowerCase();
       return !ownedNames.has(key) && !auctionNames.has(key);
     })
-    .slice(0, 32);
+    .slice(0, 56);
 
   return available.map((p) => ({
     id: uid('mkt'),
@@ -412,8 +414,8 @@ export function sanitizeMarketListingsForRoom(room: Room): MarketListing[] {
 export function getOvrValuation500M(ovr: number): number {
   const clamped = Math.max(70, Math.min(94, ovr));
   const t = Math.max(0, Math.min(1, (clamped - 72) / 19));
-  // On 500M (~45.4M avg per starter): 72->9M, 76->15M, 80->28M, 84->46M, 87->62M, 91->87M
-  return Math.round(9 + Math.pow(t, 1.65) * 78);
+  // Balanced middle-ground on 500M: 72->8M, 76->14M, 80->25M, 84->40M, 87->55M, 91->78M
+  return Math.round(8 + Math.pow(t, 1.62) * 70);
 }
 
 export function getAuctionCardStartBidM(
@@ -421,7 +423,7 @@ export function getAuctionCardStartBidM(
   startingBudgetM = 500
 ): number {
   const scale = Math.max(0.25, startingBudgetM / 500);
-  const base500 = getOvrValuation500M(ovr) * 0.42;
+  const base500 = getOvrValuation500M(ovr) * 0.39;
   return Math.max(2, Math.round(base500 * scale));
 }
 
@@ -432,10 +434,10 @@ export function getAuctionBuyNowPriceM(
   targetSize: 5 | 11 = 11
 ): number {
   const scale = Math.max(0.25, startingBudgetM / 500);
-  const sizeBoost = targetSize === 5 ? 1.55 : 1.05;
+  const sizeBoost = targetSize === 5 ? 1.48 : 1.04;
   const fairVal = getOvrValuation500M(ovr) * scale * sizeBoost;
-  const minStep = Math.max(2, Math.round(scale * (ovr >= 85 ? 8 : 4)));
-  return Math.max(currentBidM + minStep, Math.round(fairVal * 1.38));
+  const minStep = Math.max(2, Math.round(scale * (ovr >= 85 ? 7 : 4)));
+  return Math.max(currentBidM + minStep, Math.round(fairVal * 1.29));
 }
 
 function getPositionalGroup(pos: string): 'GOL' | 'DEF' | 'MEI' | 'ATA' {
@@ -454,6 +456,49 @@ function stableBotAffinity(botId: string, cardId: string): number {
   return 0.86 + (hash % 29) / 100; // 0.86 .. 1.14
 }
 
+export function isHumanClub(club: Pick<Club, 'isUser' | 'ownerUid'>): boolean {
+  return Boolean(club.isUser || club.ownerUid);
+}
+
+export function hydrateRoomForViewer(room: Room, viewerUid?: string): Room {
+  if (!room.isMultiplayerFriendRoom || !viewerUid) return room;
+  return {
+    ...room,
+    clubs: room.clubs.map((c) => ({
+      ...c,
+      isUser: Boolean(c.ownerUid && c.ownerUid === viewerUid),
+    })),
+  };
+}
+
+export function hydrateLibertadoresForViewer(
+  lib: LibertadoresState,
+  viewerUid?: string
+): LibertadoresState {
+  if (!viewerUid || !lib.active) return lib;
+  const userClubIds = new Set<string>();
+  const groups = lib.groups.map((g) => ({
+    ...g,
+    entries: g.entries.map((e) => {
+      const isUser = e.ownerUid ? e.ownerUid === viewerUid : e.isUser;
+      if (isUser) userClubIds.add(e.clubId);
+      return { ...e, isUser };
+    }),
+  }));
+  return {
+    ...lib,
+    groups,
+    groupMatches: lib.groupMatches.map((m) => ({
+      ...m,
+      isUserMatch: userClubIds.has(m.homeClubId) || userClubIds.has(m.awayClubId),
+    })),
+    knockoutMatches: lib.knockoutMatches.map((m) => ({
+      ...m,
+      isUserMatch: userClubIds.has(m.homeClubId) || userClubIds.has(m.awayClubId),
+    })),
+  };
+}
+
 export function computeBotMaxBidM(
   bot: Club,
   card: CardAuctionLot,
@@ -462,7 +507,7 @@ export function computeBotMaxBidM(
   allowUserClub = false
 ): number {
   // Any club that reaches targetSize players (11 in 11v11, 5 in 4+1) exits the auction immediately
-  if ((!allowUserClub && bot.isUser) || bot.players.length >= targetSize) return 0;
+  if ((!allowUserClub && isHumanClub(bot)) || bot.players.length >= targetSize) return 0;
 
   const scale = Math.max(0.25, roomStartingBudgetM / 500);
   const sizeBoost = targetSize === 5 ? 1.85 : 1;
@@ -568,7 +613,7 @@ export function selectBotAuctionBid(params: {
   const eligible = clubs
     .filter(
       (c) =>
-        (allowUserClub || !c.isUser) &&
+        (allowUserClub || !isHumanClub(c)) &&
         c.players.length < targetSize &&
         c.id !== card.leadingClubId
     )
@@ -805,6 +850,7 @@ export function createAuctionState(
     finalized: false,
     cardLots,
     activeCardIndex: 0,
+    cardEndsAt: Date.now() + 2600,
   };
 }
 
@@ -1231,6 +1277,7 @@ export function fillRemainingSquadIfNeeded(
 
 function buildClub(params: {
   roomId: string;
+  ownerUid?: string;
   isUser: boolean;
   managerName: string;
   managerCode: string;
@@ -1249,6 +1296,7 @@ function buildClub(params: {
   return {
     id: uid('club'),
     roomId: params.roomId,
+    ownerUid: params.ownerUid,
     isUser: params.isUser,
     managerName: params.managerName,
     managerCode: params.managerCode,
@@ -1297,8 +1345,12 @@ export function createRoom(params: {
   teamSize?: TeamSizeMode;
   startingBudgetM?: number;
   auctionStyle?: 'EXPRESS' | 'CLASSIC';
+  hostUid?: string;
+  roomIdOverride?: string;
+  inviteCode?: string;
+  isMultiplayerFriendRoom?: boolean;
 }): Room {
-  const roomId = uid('room');
+  const roomId = params.roomIdOverride || uid('room');
   const clubsCount = params.maxClubs ?? 12;
   const teamSize: 5 | 11 = params.teamSize === 5 ? 5 : 11;
   const startingBudgetM = Math.max(100, Math.min(2000, Math.round(params.startingBudgetM ?? 500)));
@@ -1310,6 +1362,7 @@ export function createRoom(params: {
     clubs.push(
       buildClub({
         roomId,
+        ownerUid: params.hostUid,
         isUser: true,
         managerName: params.userProfile.name,
         managerCode: params.userProfile.userCode,
@@ -1386,6 +1439,9 @@ export function createRoom(params: {
 
   return {
     id: roomId,
+    onlineRoomId: params.isMultiplayerFriendRoom ? roomId : undefined,
+    hostUid: params.hostUid,
+    syncVersion: 1,
     name: params.name,
     roomNumber: params.roomNumber,
     isOfficialBrasileiraoCycle: params.isOfficialBrasileiraoCycle,
@@ -1408,11 +1464,12 @@ export function createRoom(params: {
     createdByCode: params.userProfile.userCode,
     createdByName: params.userProfile.name,
     members: clubs
-      .filter((c) => c.isUser)
+      .filter((c) => isHumanClub(c))
       .map((c) => ({
         userCode: c.managerCode,
         userName: c.managerName,
         clubId: c.id,
+        ownerUid: c.ownerUid,
         addedDirectlyByOwner: false,
         joinedAt: Date.now(),
       })),
@@ -1420,6 +1477,8 @@ export function createRoom(params: {
     fixtures,
     marketListings,
     auction,
+    inviteCode: params.inviteCode,
+    isMultiplayerFriendRoom: params.isMultiplayerFriendRoom,
   };
 }
 
@@ -1783,6 +1842,12 @@ export function applyMatchResultToRoom(
       draw,
       prevWinStreak: club.winStreak ?? 0,
     });
+    const sponsorBonusM = getClubSponsorPayoutM(club.sponsorId, {
+      won: win,
+      draw,
+      goalsFor: gf,
+      goalsAgainst: ga,
+    });
     const nextBestStreak = Math.max(club.bestWinStreak ?? 0, payout.nextWinStreak);
     const nextCleanSheets = (club.cleanSheets ?? 0) + (ga === 0 ? 1 : 0);
     const prevStyles = club.stylesWonWith || [];
@@ -1793,7 +1858,8 @@ export function applyMatchResultToRoom(
 
     return {
       ...club,
-      budgetM: club.budgetM + payout.totalCashM,
+      budgetM: club.budgetM + payout.totalCashM + sponsorBonusM,
+      sponsorEarnedM: (club.sponsorEarnedM ?? 0) + sponsorBonusM,
       players: updatedPlayers,
       played: club.played + 1,
       wins: club.wins + (win ? 1 : 0),
@@ -1981,20 +2047,20 @@ export function advanceRoomRound(room: Room): Room {
       );
       const ratio = listing.priceM / Math.max(1, fairValueM);
       const buyChance =
-        ratio <= 0.85
-          ? 0.92
-          : ratio <= 1.05
-          ? 0.72
-          : ratio <= 1.25
-          ? 0.38
-          : ratio <= 1.45
-          ? 0.14
-          : 0;
+        ratio <= 0.9
+          ? 0.96
+          : ratio <= 1.1
+          ? 0.82
+          : ratio <= 1.3
+          ? 0.56
+          : ratio <= 1.5
+          ? 0.28
+          : 0.08;
 
       const candidateBots = workingClubs
         .filter(
           (c) =>
-            !c.isUser &&
+            !isHumanClub(c) &&
             c.id !== listing.sellerClubId &&
             c.budgetM >= listing.priceM &&
             c.players.length < maxBotSquad &&
@@ -2048,55 +2114,104 @@ export function advanceRoomRound(room: Room): Room {
       });
     }
 
-    // Occasional bot signing from Mercado Aberto so market movement feels alive
-    const freeAgentListings = remainingListings.filter((l) => l.sellerClubId === null);
-    if (freeAgentListings.length > 0 && Math.random() < 0.55) {
+    // Active bot signings from Mercado Aberto (2 to 4 signings per round) so market feels alive
+    const targetBotSignings = 2 + Math.floor(Math.random() * 3);
+    for (let s = 0; s < targetBotSignings; s++) {
+      const freeAgentListings = remainingListings.filter((l) => l.sellerClubId === null);
+      if (freeAgentListings.length === 0) break;
+
       const candidateBuyers = workingClubs
-        .filter((c) => !c.isUser && c.players.length < maxBotSquad)
-        .sort((a, b) => b.budgetM - a.budgetM);
+        .filter((c) => !isHumanClub(c) && c.players.length < maxBotSquad)
+        .sort((a, b) => a.players.length - b.players.length || b.budgetM - a.budgetM);
+      if (candidateBuyers.length === 0) break;
+
       const luckyBot =
-        candidateBuyers.length > 0
-          ? candidateBuyers[Math.floor(Math.random() * Math.min(4, candidateBuyers.length))]
-          : null;
-      if (luckyBot) {
-        const affordable = freeAgentListings.filter(
-          (l) =>
-            luckyBot.budgetM >= l.priceM + 15 &&
-            !luckyBot.players.some((p) => p.id === l.player.id)
-        );
-        if (affordable.length > 0) {
-          const picked =
-            affordable[Math.floor(Math.random() * Math.min(6, affordable.length))];
-          const pickedIdx = remainingListings.findIndex((l) => l.id === picked.id);
-          if (pickedIdx >= 0) {
-            remainingListings.splice(pickedIdx, 1);
-            workingClubs = workingClubs.map((c) => {
-              if (c.id !== luckyBot.id) return c;
-              const nextPlayers = [...c.players, picked.player];
-              const lineup = autoSetLineup(nextPlayers, c.tactics.formation);
-              return {
-                ...c,
-                budgetM: c.budgetM - picked.priceM,
-                players: nextPlayers,
-                ...lineup,
-              };
-            });
-            latestTransfer = {
-              id: uid('mkt_buy'),
-              playerName: picked.player.name,
-              ovr: picked.player.ovr,
-              position: picked.player.position,
-              buyerName: luckyBot.identity.shortName,
-              sellerName: 'Mercado Aberto',
-              priceM: picked.priceM,
-              at: Date.now(),
-            };
-          }
+        candidateBuyers[Math.floor(Math.random() * Math.min(5, candidateBuyers.length))];
+
+      const groupCounts = { GOL: 0, DEF: 0, MEI: 0, ATA: 0 };
+      for (const p of luckyBot.players) {
+        groupCounts[getPositionalGroup(p.position)]++;
+      }
+
+      const affordable = freeAgentListings.filter(
+        (l) =>
+          luckyBot.budgetM >= l.priceM + 10 &&
+          !luckyBot.players.some((p) => p.id === l.player.id)
+      );
+      if (affordable.length === 0) continue;
+
+      // Prioritize positional groups where bot has < 2 players
+      const needed = affordable.filter(
+        (l) => groupCounts[getPositionalGroup(l.player.position)] < 2
+      );
+      const poolChoice = needed.length > 0 ? needed : affordable;
+      const picked = poolChoice[Math.floor(Math.random() * Math.min(8, poolChoice.length))];
+      const pickedIdx = remainingListings.findIndex((l) => l.id === picked.id);
+
+      if (pickedIdx >= 0) {
+        remainingListings.splice(pickedIdx, 1);
+        workingClubs = workingClubs.map((c) => {
+          if (c.id !== luckyBot.id) return c;
+          const nextPlayers = [...c.players, picked.player];
+          const lineup = autoSetLineup(nextPlayers, c.tactics.formation);
+          return {
+            ...c,
+            budgetM: c.budgetM - picked.priceM,
+            players: nextPlayers,
+            ...lineup,
+          };
+        });
+        latestTransfer = {
+          id: uid('mkt_buy'),
+          playerName: picked.player.name,
+          ovr: picked.player.ovr,
+          position: picked.player.position,
+          buyerName: luckyBot.identity.shortName,
+          sellerName: 'Mercado Aberto',
+          priceM: picked.priceM,
+          at: Date.now(),
+        };
+      }
+    }
+
+    // Auto-replenish open market if free agents run low, staying safely below Firestore 150-item cap
+    const freeAgentsRemaining = remainingListings.filter((l) => l.sellerClubId === null).length;
+    if (freeAgentsRemaining < 40 && remainingListings.length < 115) {
+      const ownedNames = new Set(
+        workingClubs.flatMap((c) => c.players.map((p) => p.name.toLowerCase()))
+      );
+      const auctionNames = new Set(
+        working.auction.cardLots.map((card) => card.player.name.toLowerCase())
+      );
+      const listedNames = new Set(
+        remainingListings.map((l) => l.player.name.toLowerCase())
+      );
+      const startingBudgetM = working.startingBudgetM ?? 500;
+      const teamSize = getRoomTeamSize(working);
+      const neededToTarget = Math.min(50 - freeAgentsRemaining, 120 - remainingListings.length);
+      if (neededToTarget > 0) {
+        const freshPool = getPoolPlayersByCompetition(working.competition)
+          .filter((p) => {
+            const key = p.name.toLowerCase();
+            return !ownedNames.has(key) && !auctionNames.has(key) && !listedNames.has(key);
+          })
+          .slice(0, neededToTarget);
+
+        for (const p of freshPool) {
+          remainingListings.push({
+            id: uid('mkt'),
+            roomId: working.id,
+            player: p,
+            sellerClubId: null,
+            sellerName: 'Mercado Aberto',
+            priceM: getMarketFreeAgentPriceM(p.ovr, startingBudgetM, teamSize),
+            createdAt: Date.now(),
+          });
         }
       }
     }
 
-    nextMarketListings = remainingListings;
+    nextMarketListings = remainingListings.slice(0, 120);
   }
 
   const updatedFixtures = working.fixtures.map((f) =>
@@ -2189,9 +2304,10 @@ export function buildLibertadoresFromRooms(
       const bonus = bonuses[rankIdx] ?? bonuses[3];
       qualifiers.push({
         clubId: club.id,
+        ownerUid: club.ownerUid,
         roomOrigin: roomNum,
         clubName: club.identity.fullName,
-        shortName: club.isUser
+        shortName: isHumanClub(club)
           ? club.identity.shortName
           : `${club.identity.shortName} S${roomNum}`,
         sigla: club.identity.sigla,
@@ -2257,6 +2373,14 @@ export function buildLibertadoresFromRooms(
     }
   });
 
+  const libInitialDraw = createDrawCeremonyForLibMatches({
+    id: `draw-lib-groups-${Date.now()}`,
+    title: 'Sorteio Oficial · Copa Libertadora',
+    subtitle: '24 classificados divididos em 6 grupos — confira os confrontos de estreia!',
+    competitionLabel: 'Copa Libertadora · Fase de Grupos',
+    matches: groupMatches.filter((m) => (m.round ?? 1) === 1),
+  });
+
   return {
     libertadores: {
       active: true,
@@ -2267,6 +2391,7 @@ export function buildLibertadoresFromRooms(
       groupMatches,
       knockoutMatches: [],
       champion: null,
+      drawCeremony: libInitialDraw,
     },
     updatedRooms,
   };
@@ -2371,6 +2496,13 @@ export function simulateLibertadoresGroups(
     groups: sortedGroups,
     groupMatches: simulatedMatches,
     knockoutMatches,
+    drawCeremony: createDrawCeremonyForLibMatches({
+      id: `draw-lib-playoff16-${Date.now()}`,
+      title: 'Sorteio Oficial · Oitavas da Libertadora',
+      subtitle: 'Os 16 melhores avançam ao mata-mata decisivo!',
+      competitionLabel: 'Copa Libertadora · Oitavas',
+      matches: knockoutMatches,
+    }),
   };
 }
 
@@ -2539,11 +2671,24 @@ export function advanceLibertadoresKnockout(
     });
   }
 
+  const stageNames: Record<string, string> = {
+    QUARTAS: 'Quartas de Final',
+    SEMI: 'Semifinais',
+    FINAL: 'Grande Final',
+  };
+
   return {
     ...state,
     phase: nextStage,
     nextTickAt: Date.now() + 90_000,
     knockoutMatches: [...updatedKnockout, ...nextMatches],
+    drawCeremony: createDrawCeremonyForLibMatches({
+      id: `draw-lib-${nextStage.toLowerCase()}-${Date.now()}`,
+      title: `Sorteio Oficial · ${stageNames[nextStage] || nextStage}`,
+      subtitle: 'Confira os confrontos definidos na sede da Copa Libertadora!',
+      competitionLabel: `Copa Libertadora · ${stageNames[nextStage] || nextStage}`,
+      matches: nextMatches,
+    }),
   };
 }
 
@@ -2694,3 +2839,119 @@ export function generateCycleReport(
     summaryText: `Ciclo das 6 Salas Brasileirão concluído. Campeão da Copa Libertadora: ${championName} (${championOrigin}). Artilheiro: ${topScorer.name} (${topScorer.goals} gols).`,
   };
 }
+
+export interface SponsorContractInfo {
+  id: 'BANCO_NACIONAL' | 'BET_GOL' | 'MURALHA_SEGURO';
+  name: string;
+  tagline: string;
+  ruleSummary: string;
+}
+
+export const SPONSOR_CONTRACTS: SponsorContractInfo[] = [
+  {
+    id: 'BANCO_NACIONAL',
+    name: 'Banco Nacional',
+    tagline: 'Receita garantida em todo jogo',
+    ruleSummary: '+R$ 4M fixos por partida disputada',
+  },
+  {
+    id: 'BET_GOL',
+    name: 'BetArena Gol',
+    tagline: 'Recompensa ataque e vitórias',
+    ruleSummary: '+R$ 6M por vitória · +R$ 2M por gol marcado',
+  },
+  {
+    id: 'MURALHA_SEGURO',
+    name: 'Muralha Seguros',
+    tagline: 'Premia defesa sólida e solidez',
+    ruleSummary: '+R$ 8M sem sofrer gols · +R$ 2M por empate',
+  },
+];
+
+export function getClubSponsorPayoutM(
+  sponsorId: Club['sponsorId'] | undefined,
+  params: { won: boolean; draw: boolean; goalsFor: number; goalsAgainst: number }
+): number {
+  if (!sponsorId) return 0;
+  if (sponsorId === 'BANCO_NACIONAL') {
+    return 4;
+  }
+  if (sponsorId === 'BET_GOL') {
+    return (params.won ? 6 : 0) + Math.min(5, params.goalsFor) * 2;
+  }
+  if (sponsorId === 'MURALHA_SEGURO') {
+    return (params.goalsAgainst === 0 ? 8 : 0) + (params.draw ? 2 : 0);
+  }
+  return 0;
+}
+
+export function createDrawCeremonyForRoom(room: Room): DrawCeremonyState {
+  const clubMap = new Map(room.clubs.map((c) => [c.id, c]));
+  const round1Fixtures = room.fixtures.filter((f) => f.round === 1).slice(0, 16);
+  const compLabel =
+    room.competition === 'CHAMPIONS' ? 'Copa dos Campeões' : 'Brasileirão';
+
+  const pairs: DrawMatchPair[] = round1Fixtures
+    .map((f, idx) => {
+      const home = clubMap.get(f.homeClubId);
+      const away = clubMap.get(f.awayClubId);
+      if (!home || !away) return null;
+      return {
+        id: f.id || `pair-${idx + 1}`,
+        stageLabel: f.stageLabel || `Rodada 1 · Jogo ${idx + 1}`,
+        homeClubId: home.id,
+        homeName: home.identity.fullName,
+        homeShortName: home.identity.shortName,
+        homeSigla: home.identity.sigla,
+        homeIdentity: home.identity,
+        awayClubId: away.id,
+        awayName: away.identity.fullName,
+        awayShortName: away.identity.shortName,
+        awaySigla: away.identity.sigla,
+        awayIdentity: away.identity,
+      };
+    })
+    .filter((p): p is DrawMatchPair => Boolean(p));
+
+  return {
+    id: `draw-room-${room.id}-${Date.now()}`,
+    title: `Sorteio Oficial · ${compLabel}`,
+    subtitle: `${room.name} — Chaves e confrontos da Rodada 1 definidos ao vivo`,
+    competitionLabel: compLabel,
+    startedAt: Date.now(),
+    pairs,
+  };
+}
+
+export function createDrawCeremonyForLibMatches(params: {
+  id: string;
+  title: string;
+  subtitle: string;
+  competitionLabel: string;
+  matches: LibertadoresMatch[];
+}): DrawCeremonyState {
+  const pairs: DrawMatchPair[] = params.matches.slice(0, 16).map((m, idx) => ({
+    id: m.id || `lib-pair-${idx + 1}`,
+    stageLabel: m.groupName ? `${m.groupName} · Jogo` : `Chave ${idx + 1}`,
+    homeClubId: m.homeClubId,
+    homeName: m.homeName,
+    homeShortName: m.homeName,
+    homeSigla: m.homeSigla,
+    homeIdentity: m.homeIdentity,
+    awayClubId: m.awayClubId,
+    awayName: m.awayName,
+    awayShortName: m.awayName,
+    awaySigla: m.awaySigla,
+    awayIdentity: m.awayIdentity,
+  }));
+
+  return {
+    id: params.id,
+    title: params.title,
+    subtitle: params.subtitle,
+    competitionLabel: params.competitionLabel,
+    startedAt: Date.now(),
+    pairs,
+  };
+}
+

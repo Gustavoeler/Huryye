@@ -245,6 +245,7 @@ export interface ScoutAssignment {
 export interface Club {
   id: string;
   roomId: string;
+  ownerUid?: string;
   isUser: boolean;
   managerName: string;
   managerCode: string;
@@ -272,6 +273,32 @@ export interface Club {
   managerXp?: number;
   claimedMissionIds?: string[];
   stylesWonWith?: PlayStyleId[];
+  sponsorId?: 'BANCO_NACIONAL' | 'BET_GOL' | 'MURALHA_SEGURO';
+  sponsorEarnedM?: number;
+}
+
+export interface DrawMatchPair {
+  id: string;
+  stageLabel: string;
+  homeClubId: string;
+  homeName: string;
+  homeShortName: string;
+  homeSigla: string;
+  homeIdentity: ClubIdentity;
+  awayClubId: string;
+  awayName: string;
+  awayShortName: string;
+  awaySigla: string;
+  awayIdentity: ClubIdentity;
+}
+
+export interface DrawCeremonyState {
+  id: string;
+  title: string;
+  subtitle: string;
+  competitionLabel: string;
+  startedAt: number;
+  pairs: DrawMatchPair[];
 }
 
 export interface MatchEvent {
@@ -360,18 +387,23 @@ export interface AuctionState {
   finalized: boolean;
   cardLots: CardAuctionLot[];
   activeCardIndex: number;
+  cardEndsAt?: number;
 }
 
 export interface RoomMember {
   userCode: string;
   userName: string;
   clubId: string;
+  ownerUid?: string;
   addedDirectlyByOwner: boolean;
   joinedAt: number;
 }
 
 export interface Room {
   id: string;
+  onlineRoomId?: string;
+  hostUid?: string;
+  syncVersion?: number;
   name: string;
   roomNumber?: number; // 1..6 for official Brasileirão rooms
   isOfficialBrasileiraoCycle: boolean;
@@ -390,6 +422,7 @@ export interface Room {
   totalRounds: number;
   status: 'AUCTION' | 'IN_PROGRESS' | 'KNOCKOUT' | 'FINISHED';
   nextTickAt: number; // timestamp for 3-min training or scheduled trigger
+  roundMatchWindowEndsAt?: number;
   matchAlertActive: boolean; // triggers "Sua partida começou! [Entrar na Partida]"
   createdByCode: string;
   createdByName: string;
@@ -403,10 +436,55 @@ export interface Room {
   inviteCode?: string;
   isMultiplayerFriendRoom?: boolean;
   lastMarketTransfer?: MarketTransferNotice;
+  drawCeremony?: DrawCeremonyState;
+}
+
+export interface OnlineLiveMatchDoc {
+  roomId: string;
+  fixtureId: string;
+  authorityUid: string;
+  awayUid?: string;
+  homeClubId: string;
+  awayClubId: string;
+  phase: string;
+  minuteFloat: number;
+  homeGoals: number;
+  awayGoals: number;
+  penaltyHomeGoals?: number | null;
+  penaltyAwayGoals?: number | null;
+  events: MatchEvent[];
+  homeOnPitchIds: string[];
+  awayOnPitchIds: string[];
+  homeYellowIds: string[];
+  awayYellowIds: string[];
+  homeRedIds: string[];
+  awayRedIds: string[];
+  homeSubsUsed: number;
+  awaySubsUsed: number;
+  homeTactics: TeamTactics;
+  awayTactics: TeamTactics;
+  awayPendingTactics?: TeamTactics | null;
+  awayPendingOnPitchIds?: string[] | null;
+  awayPendingSubsUsed?: number | null;
+  awayPendingTacticsAt?: number;
+  agreed2xHome: boolean;
+  agreed2xAway: boolean;
+  halftimeReadyHome: boolean;
+  halftimeReadyAway: boolean;
+  homeShots?: number;
+  awayShots?: number;
+  homeShotsOnTarget?: number;
+  awayShotsOnTarget?: number;
+  homePossessionPct?: number;
+  finished: boolean;
+  seq: number;
+  updatedByUid: string;
+  updatedAt?: unknown;
 }
 
 export interface LibertadoresGroupEntry {
   clubId: string;
+  ownerUid?: string;
   roomOrigin: number;
   clubName: string;
   shortName: string;
@@ -457,6 +535,7 @@ export interface LibertadoresState {
   groupMatches: LibertadoresMatch[];
   knockoutMatches: LibertadoresMatch[];
   champion: LibertadoresGroupEntry | null;
+  drawCeremony?: DrawCeremonyState;
 }
 
 export interface UserProfile {

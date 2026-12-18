@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Award,
+  Briefcase,
   Calendar,
   CheckCircle2,
   Compass,
@@ -28,7 +29,7 @@ import {
   SubView,
   TeamTactics,
 } from '../types/game';
-import { calcClubOvr, getSortedStandings, isMarketOpenForRoom } from '../utils/engine';
+import { SPONSOR_CONTRACTS, calcClubOvr, getSortedStandings, isMarketOpenForRoom } from '../utils/engine';
 import { formatMoneyM, formatTimerSeconds } from '../utils/formatters';
 import {
   CoachMissionStatus,
@@ -54,6 +55,7 @@ interface HomeViewProps {
   onTriggerPrizeCelebration: () => void;
   onClaimMission: (mission: CoachMissionStatus) => void;
   onApplyCounterTactics: (patch: Partial<TeamTactics>) => void;
+  onSelectSponsor: (sponsorId: 'BANCO_NACIONAL' | 'BET_GOL' | 'MURALHA_SEGURO') => void;
   onOpenDemo?: () => void;
 }
 
@@ -71,6 +73,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onTriggerPrizeCelebration,
   onClaimMission,
   onApplyCounterTactics,
+  onSelectSponsor,
   onOpenDemo,
 }) => {
   const [counterToast, setCounterToast] = useState<string | null>(null);
@@ -117,11 +120,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const claimableCount = missions.filter((m) => m.completed && !m.claimed).length;
   const winStreak = userClub.winStreak ?? 0;
 
+  const isOnlineRoom = Boolean(room.isMultiplayerFriendRoom);
   const waitingPreMatch =
     room.auction.finalized &&
-    (room.scheduleMode === 'TRAINING_3MIN' || room.currentRound === 1) &&
+    (room.scheduleMode === 'TRAINING_3MIN' || room.currentRound === 1 || isOnlineRoom) &&
     !room.matchAlertActive &&
     countdownSeconds > 0;
+  const pendingHumanFixturesCount = room.fixtures.filter((f) => {
+    if (f.round !== room.currentRound || f.status === 'FINISHED') return false;
+    const h = room.clubs.find((c) => c.id === f.homeClubId);
+    const a = room.clubs.find((c) => c.id === f.awayClubId);
+    return Boolean(h?.ownerUid || a?.ownerUid);
+  }).length;
 
   const activeTrainees = userClub.players.filter(
     (p) => (p.trainingRoundsLeft ?? 0) > 0
@@ -260,7 +270,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     ? 'Jogar Futsal Ao Vivo'
                     : 'Jogar Partida Ao Vivo'}
                 </button>
-                {waitingPreMatch && (
+                {waitingPreMatch && !isOnlineRoom && (
                   <button
                     type="button"
                     onClick={() => onPlayMatch(nextFixture, true)}
@@ -270,18 +280,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     Pular Espera &amp; Jogar Agora
                   </button>
                 )}
+                {waitingPreMatch && isOnlineRoom && (
+                  <p className="text-center text-xs font-semibold text-emerald-700">
+                    Sala Online · Todos iniciam juntos quando o relógio zerar
+                  </p>
+                )}
               </>
             ) : room.status !== 'FINISHED' ? (
-              <button
-                type="button"
-                onClick={onAdvanceRound}
-                className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-              >
-                <FastForward className="w-4 h-4" />
-                {room.currentRound < room.totalRounds
-                  ? `Avançar Rodada ${room.currentRound + 1}`
-                  : `Concluir Temporada`}
-              </button>
+              isOnlineRoom ? (
+                <div className="w-full py-3.5 px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold text-center">
+                  Sua partida da Rodada {room.currentRound} terminou! Aguardando{' '}
+                  {pendingHumanFixturesCount > 0
+                    ? `${pendingHumanFixturesCount} confronto(s) dos amigos`
+                    : 'avanço automático sincronizado'}
+                  ...
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onAdvanceRound}
+                  className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  <FastForward className="w-4 h-4" />
+                  {room.currentRound < room.totalRounds
+                    ? `Avançar Rodada ${room.currentRound + 1}`
+                    : `Concluir Temporada`}
+                </button>
+              )
             ) : (
               <button
                 type="button"
@@ -599,6 +624,56 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Master Sponsor Contract */}
+      <section className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-emerald-700 shrink-0" />
+            <h3 className="text-base font-extrabold text-slate-900">
+              Patrocínio Máster do Clube
+            </h3>
+          </div>
+          <span className="text-xs font-bold text-emerald-700 font-mono tabular-nums">
+            Arrecadado: {formatMoneyM(userClub.sponsorEarnedM ?? 0)}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {SPONSOR_CONTRACTS.map((sp) => {
+            const active = userClub.sponsorId === sp.id;
+            return (
+              <button
+                key={sp.id}
+                type="button"
+                onClick={() => onSelectSponsor(sp.id)}
+                className={`min-h-[76px] rounded-xl border p-3.5 text-left transition-colors flex flex-col justify-between gap-1.5 ${
+                  active
+                    ? 'border-emerald-600 bg-emerald-50/70'
+                    : 'border-slate-200/80 bg-slate-50/60 hover:border-emerald-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-extrabold text-slate-900">
+                    {sp.name}
+                  </span>
+                  <span
+                    className={`text-[11px] font-extrabold ${
+                      active ? 'text-emerald-700' : 'text-slate-400'
+                    }`}
+                  >
+                    {active ? 'Ativo' : 'Assinar'}
+                  </span>
+                </div>
+                <p className="text-xs font-semibold text-emerald-800">
+                  {sp.ruleSummary}
+                </p>
+                <p className="text-[11px] text-slate-500">{sp.tagline}</p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Upcoming Future Matches */}
       {upcomingUserFixtures.length > 0 && (

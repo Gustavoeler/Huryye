@@ -380,7 +380,7 @@ export const SquadTacticsView: React.FC<SquadTacticsViewProps> = ({
       showToast(`${player.shortName} já atingiu o OVR máximo (96).`);
       return;
     }
-    const cost = Math.max(8, Math.round((player.ovr - 65) * 0.8));
+    const cost = Math.max(7, Math.round((player.ovr - 65) * 0.68));
     if (club.trainedThisRound >= 3) {
       showToast('Limite de 3 treinos por rodada atingido.');
       return;
@@ -411,7 +411,7 @@ export const SquadTacticsView: React.FC<SquadTacticsViewProps> = ({
   };
 
   const handleHireScout = (tier: 'REGIONAL' | 'NACIONAL' | 'INTERNACIONAL') => {
-    const costM = tier === 'INTERNACIONAL' ? 28 : tier === 'NACIONAL' ? 18 : 10;
+    const costM = tier === 'INTERNACIONAL' ? 24 : tier === 'NACIONAL' ? 15 : 9;
     const rounds = tier === 'INTERNACIONAL' ? 3 : tier === 'NACIONAL' ? 2 : 1;
     const names = {
       REGIONAL: 'Olheiro Regional Brasil',
@@ -1860,7 +1860,7 @@ export const SquadTacticsView: React.FC<SquadTacticsViewProps> = ({
                 .slice()
                 .sort((a, b) => b.ovr - a.ovr)
                 .map((p) => {
-                  const cost = Math.max(8, Math.round((p.ovr - 65) * 0.8));
+                  const cost = Math.max(7, Math.round((p.ovr - 65) * 0.68));
                   const trainingLeft = p.trainingRoundsLeft ?? 0;
                   const trainingTotal = p.trainingTotalRounds ?? 5;
                   const isTraining = trainingLeft > 0;
@@ -1970,9 +1970,9 @@ export const SquadTacticsView: React.FC<SquadTacticsViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {(
                 [
-                  { tier: 'REGIONAL', title: 'Regional', cost: 10, rounds: 1, ovr: 'Até 80' },
-                  { tier: 'NACIONAL', title: 'Nacional', cost: 18, rounds: 2, ovr: 'Até 84' },
-                  { tier: 'INTERNACIONAL', title: 'Elite Sul-Am.', cost: 28, rounds: 3, ovr: 'Até 88' },
+                  { tier: 'REGIONAL', title: 'Regional', cost: 9, rounds: 1, ovr: 'Até 80' },
+                  { tier: 'NACIONAL', title: 'Nacional', cost: 15, rounds: 2, ovr: 'Até 84' },
+                  { tier: 'INTERNACIONAL', title: 'Elite Sul-Am.', cost: 24, rounds: 3, ovr: 'Até 88' },
                 ] as const
               ).map((opt) => (
                 <button

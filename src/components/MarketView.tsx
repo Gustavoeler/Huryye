@@ -85,15 +85,23 @@ export const MarketView: React.FC<MarketViewProps> = ({
             <Lock className="w-5 h-5 text-amber-700" />
           )}
         </div>
-        <div>
-          <h2 className="text-base font-extrabold">
-            {marketOpen ? 'Mercado Aberto' : 'Mercado Fechado'}
-          </h2>
-          <p className="text-xs opacity-85">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-extrabold">
+              {marketOpen ? 'Mercado Aberto' : 'Mercado Fechado'}
+            </h2>
+            <span className="text-xs font-mono font-bold tabular-nums opacity-90">
+              {filtered.length === room.marketListings.length
+                ? `${room.marketListings.length} jogadores disponíveis`
+                : `${filtered.length} de ${room.marketListings.length} jogadores`}
+            </span>
+          </div>
+          <p className="text-xs opacity-85 mt-0.5">
             Rodada {room.currentRound}/{room.totalRounds} ·{' '}
             {room.marketRule === 'ALWAYS_OPEN'
               ? 'Sempre aberto'
               : 'Abre a cada 3 rodadas (20h–09h)'}
+            {marketOpen ? ' · Clubes rivais e bots negociam a cada rodada' : ''}
           </p>
         </div>
       </div>

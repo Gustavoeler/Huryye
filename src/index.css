@@ -72,11 +72,34 @@
   transform-style: preserve-3d;
 }
 
+@keyframes draw-ball-reveal {
+  0% {
+    transform: scale(0.76) translateY(8px);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.04) translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-draw-reveal {
+  animation: draw-ball-reveal 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-money-fall,
   .animate-money-loop {
     animation: none;
     opacity: 0;
+  }
+  .animate-draw-reveal {
+    animation: none;
+    opacity: 1;
   }
   .pitch-25d-surface {
     transform: none;

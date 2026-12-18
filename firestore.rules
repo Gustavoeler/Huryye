@@ -194,6 +194,157 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidOnlineLeagueState(data, roomId) {
+      return data.keys().hasAll([
+          'roomId',
+          'hostUid',
+          'syncVersion',
+          'currentRound',
+          'totalRounds',
+          'status',
+          'nextTickAt',
+          'room',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId',
+          'hostUid',
+          'syncVersion',
+          'currentRound',
+          'totalRounds',
+          'status',
+          'nextTickAt',
+          'roundMatchWindowEndsAt',
+          'room',
+          'libertadores',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && isValidId(data.roomId) && data.roomId == roomId
+        && isValidId(data.hostUid)
+        && data.syncVersion is number && data.syncVersion >= 1
+        && data.currentRound is number && data.currentRound >= 1 && data.currentRound <= 30
+        && data.totalRounds is number && data.totalRounds >= 1 && data.totalRounds <= 30
+        && data.status in ['AUCTION', 'IN_PROGRESS', 'KNOCKOUT', 'FINISHED']
+        && data.nextTickAt is number && data.nextTickAt >= 0
+        && (!('roundMatchWindowEndsAt' in data) || (data.roundMatchWindowEndsAt is number && data.roundMatchWindowEndsAt >= 0))
+        && data.room is map
+        && data.room.clubs is list && data.room.clubs.size() >= 2 && data.room.clubs.size() <= 12
+        && data.room.fixtures is list && data.room.fixtures.size() <= 200
+        && data.room.marketListings is list && data.room.marketListings.size() <= 150
+        && data.room.auction is map
+        && (!('libertadores' in data) || data.libertadores is map)
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOnlineLiveMatch(data, roomId, fixtureId) {
+      return data.keys().hasAll([
+          'roomId',
+          'fixtureId',
+          'authorityUid',
+          'homeClubId',
+          'awayClubId',
+          'phase',
+          'minuteFloat',
+          'homeGoals',
+          'awayGoals',
+          'events',
+          'homeOnPitchIds',
+          'awayOnPitchIds',
+          'homeYellowIds',
+          'awayYellowIds',
+          'homeRedIds',
+          'awayRedIds',
+          'homeSubsUsed',
+          'awaySubsUsed',
+          'homeTactics',
+          'awayTactics',
+          'agreed2xHome',
+          'agreed2xAway',
+          'halftimeReadyHome',
+          'halftimeReadyAway',
+          'finished',
+          'seq',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId',
+          'fixtureId',
+          'authorityUid',
+          'awayUid',
+          'homeClubId',
+          'awayClubId',
+          'phase',
+          'minuteFloat',
+          'homeGoals',
+          'awayGoals',
+          'penaltyHomeGoals',
+          'penaltyAwayGoals',
+          'events',
+          'homeOnPitchIds',
+          'awayOnPitchIds',
+          'homeYellowIds',
+          'awayYellowIds',
+          'homeRedIds',
+          'awayRedIds',
+          'homeSubsUsed',
+          'awaySubsUsed',
+          'homeTactics',
+          'awayTactics',
+          'awayPendingTactics',
+          'awayPendingOnPitchIds',
+          'awayPendingSubsUsed',
+          'awayPendingTacticsAt',
+          'agreed2xHome',
+          'agreed2xAway',
+          'halftimeReadyHome',
+          'halftimeReadyAway',
+          'homeShots',
+          'awayShots',
+          'homeShotsOnTarget',
+          'awayShotsOnTarget',
+          'homePossessionPct',
+          'finished',
+          'seq',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && isValidId(data.roomId) && data.roomId == roomId
+        && isValidId(data.fixtureId) && data.fixtureId == fixtureId
+        && isValidId(data.authorityUid)
+        && (!('awayUid' in data) || data.awayUid == '' || isValidId(data.awayUid))
+        && data.homeClubId is string && data.homeClubId.size() >= 1 && data.homeClubId.size() <= 128
+        && data.awayClubId is string && data.awayClubId.size() >= 1 && data.awayClubId.size() <= 128
+        && data.phase is string && data.phase.size() >= 1 && data.phase.size() <= 40
+        && data.minuteFloat is number && data.minuteFloat >= 0 && data.minuteFloat <= 150
+        && data.homeGoals is number && data.homeGoals >= 0 && data.homeGoals <= 50
+        && data.awayGoals is number && data.awayGoals >= 0 && data.awayGoals <= 50
+        && data.events is list && data.events.size() <= 200
+        && data.homeOnPitchIds is list && data.homeOnPitchIds.size() <= 15
+        && data.awayOnPitchIds is list && data.awayOnPitchIds.size() <= 15
+        && data.homeYellowIds is list && data.homeYellowIds.size() <= 30
+        && data.awayYellowIds is list && data.awayYellowIds.size() <= 30
+        && data.homeRedIds is list && data.homeRedIds.size() <= 15
+        && data.awayRedIds is list && data.awayRedIds.size() <= 15
+        && data.homeSubsUsed is number && data.homeSubsUsed >= 0 && data.homeSubsUsed <= 10
+        && data.awaySubsUsed is number && data.awaySubsUsed >= 0 && data.awaySubsUsed <= 10
+        && data.homeTactics is map
+        && data.awayTactics is map
+        && data.agreed2xHome is bool
+        && data.agreed2xAway is bool
+        && data.halftimeReadyHome is bool
+        && data.halftimeReadyAway is bool
+        && data.finished is bool
+        && data.seq is number && data.seq >= 0
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
     // --- COLLECTIONS ---
 
     // Startup connection probe
@@ -348,6 +499,118 @@ service cloud.firestore {
           && (
             memberUid == request.auth.uid
             || get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid
+            || isVerifiedAdmin()
+          );
+      }
+
+      match /state/{docId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && docId == 'league'
+          && (
+            request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+            || isVerifiedAdmin()
+          );
+        allow list: if false;
+
+        allow create: if isEmailVerified()
+          && isValidId(roomId)
+          && docId == 'league'
+          && isValidOnlineLeagueState(incoming(), roomId)
+          && incoming().updatedAt == request.time
+          && (
+            request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+            || isVerifiedAdmin()
+          );
+
+        allow update: if isEmailVerified()
+          && isValidId(roomId)
+          && docId == 'league'
+          && isValidOnlineLeagueState(incoming(), roomId)
+          && incoming().roomId == existing().roomId
+          && incoming().hostUid == existing().hostUid
+          && incoming().updatedAt == request.time
+          && (
+            request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+            || isVerifiedAdmin()
+          )
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'syncVersion',
+            'currentRound',
+            'totalRounds',
+            'status',
+            'nextTickAt',
+            'roundMatchWindowEndsAt',
+            'room',
+            'libertadores',
+            'updatedByUid',
+            'updatedAt'
+          ]);
+
+        allow delete: if isEmailVerified()
+          && isValidId(roomId)
+          && docId == 'league'
+          && (
+            get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid
+            || isVerifiedAdmin()
+          );
+      }
+
+      match /liveMatches/{fixtureId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(fixtureId)
+          && (
+            request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+            || isVerifiedAdmin()
+          );
+        allow list: if false;
+
+        allow create: if isEmailVerified()
+          && isValidId(roomId)
+          && isValidId(fixtureId)
+          && isValidOnlineLiveMatch(incoming(), roomId, fixtureId)
+          && incoming().updatedAt == request.time
+          && (
+            request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+            || isVerifiedAdmin()
+          );
+
+        allow update: if isEmailVerified()
+          && isValidId(roomId)
+          && isValidId(fixtureId)
+          && isValidOnlineLiveMatch(incoming(), roomId, fixtureId)
+          && incoming().roomId == existing().roomId
+          && incoming().fixtureId == existing().fixtureId
+          && incoming().homeClubId == existing().homeClubId
+          && incoming().awayClubId == existing().awayClubId
+          && incoming().updatedAt == request.time
+          && (
+            request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+            || isVerifiedAdmin()
+          )
+          && (
+            existing().authorityUid == request.auth.uid
+            || isVerifiedAdmin()
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'awayTactics',
+              'awayPendingTactics',
+              'awayPendingOnPitchIds',
+              'awayPendingSubsUsed',
+              'awayPendingTacticsAt',
+              'agreed2xAway',
+              'halftimeReadyAway',
+              'seq',
+              'updatedByUid',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isEmailVerified()
+          && isValidId(roomId)
+          && isValidId(fixtureId)
+          && (
+            get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid
             || isVerifiedAdmin()
           );
       }

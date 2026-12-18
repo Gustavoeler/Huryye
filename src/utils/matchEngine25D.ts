@@ -106,7 +106,13 @@ export interface FutsalRedCardPenalty {
 
 export type RefereeStrictness = 'PERMISSIVO' | 'EQUILIBRADO' | 'RIGOROSO';
 
-export type SidelineShoutKind = 'PRESSURE' | 'CALM' | 'COUNTER' | 'ROAR';
+export type SidelineShoutKind =
+  | 'PRESSURE'
+  | 'CALM'
+  | 'COUNTER'
+  | 'ROAR'
+  | 'SHOOT_ON_SIGHT'
+  | 'LOCK_BOX';
 
 export type BenchOrderKind =
   | 'BLITZ_PRESS'
@@ -514,108 +520,108 @@ function getPlayStyleProfile(id: PlayStyleId): PlayStyleProfile {
   switch (id) {
     case 'CONTRA_ATAQUE_RAPIDO':
       return {
-        offBallPush: -28,
-        onBallPush: 30,
-        widePushBonus: 14,
-        zagPushBonus: -12,
-        triangleMult: 0.62,
-        switchMult: 1.15,
-        recycleMult: 0.55,
-        forwardMult: 1.68,
-        carryMult: 1.28,
-        dribbleAttemptMult: 1.1,
-        tempoMult: 0.84,
+        offBallPush: -42,
+        onBallPush: 38,
+        widePushBonus: 18,
+        zagPushBonus: -18,
+        triangleMult: 0.54,
+        switchMult: 1.24,
+        recycleMult: 0.45,
+        forwardMult: 1.92,
+        carryMult: 1.38,
+        dribbleAttemptMult: 1.15,
+        tempoMult: 0.8,
         controlBonus: 0,
-        passAccBonus: -1,
-        crossBonus: 0.08,
-        shotQualityBonus: 1.8,
-        boxDefBonus: 0.06,
-        pressBonus: -2,
+        passAccBonus: -0.5,
+        crossBonus: 0.1,
+        shotQualityBonus: 2.4,
+        boxDefBonus: 0.08,
+        pressBonus: -4,
         foulRiskBonus: 0,
         yellowBias: 0,
-        counterBonus: 0.22,
-        spaceBehindVulnerability: -0.06,
-        throughBallBlock: 0.1,
-        concedeLongShots: 0.04,
-        staminaCost: 1.0,
+        counterBonus: 0.28,
+        spaceBehindVulnerability: -0.08,
+        throughBallBlock: 0.14,
+        concedeLongShots: 0.05,
+        staminaCost: 0.98,
         oneTouchCapable: false,
       };
     case 'POSSE_DE_BOLA':
       return {
-        offBallPush: 8,
-        onBallPush: 12,
-        widePushBonus: 8,
-        zagPushBonus: 3,
-        triangleMult: 1.62,
-        switchMult: 1.38,
-        recycleMult: 1.48,
-        forwardMult: 0.72,
-        carryMult: 0.92,
-        dribbleAttemptMult: 0.95,
-        tempoMult: 1.06,
-        controlBonus: 5.5,
-        passAccBonus: 4.5,
-        crossBonus: -0.06,
-        shotQualityBonus: 0.5,
-        boxDefBonus: 0.02,
-        pressBonus: 1,
-        foulRiskBonus: -0.004,
+        offBallPush: 12,
+        onBallPush: 14,
+        widePushBonus: 10,
+        zagPushBonus: 6,
+        triangleMult: 1.85,
+        switchMult: 1.52,
+        recycleMult: 1.68,
+        forwardMult: 0.62,
+        carryMult: 0.9,
+        dribbleAttemptMult: 0.94,
+        tempoMult: 1.07,
+        controlBonus: 7.0,
+        passAccBonus: 6.0,
+        crossBonus: -0.08,
+        shotQualityBonus: 0.8,
+        boxDefBonus: 0.03,
+        pressBonus: 2,
+        foulRiskBonus: -0.005,
         yellowBias: -0.03,
         counterBonus: -0.04,
         spaceBehindVulnerability: 0.02,
         throughBallBlock: 0,
         concedeLongShots: 0,
-        staminaCost: 0.91,
+        staminaCost: 0.9,
         oneTouchCapable: true,
       };
     case 'PRESSAO_ALTA':
       return {
-        offBallPush: 26,
-        onBallPush: 16,
-        widePushBonus: 10,
-        zagPushBonus: 8,
-        triangleMult: 1.02,
-        switchMult: 1.05,
-        recycleMult: 0.72,
-        forwardMult: 1.26,
-        carryMult: 1.08,
-        dribbleAttemptMult: 1.05,
-        tempoMult: 0.91,
-        controlBonus: 0,
-        passAccBonus: 0,
-        crossBonus: 0.06,
-        shotQualityBonus: 1.8,
+        offBallPush: 36,
+        onBallPush: 24,
+        widePushBonus: 14,
+        zagPushBonus: 14,
+        triangleMult: 1.04,
+        switchMult: 1.08,
+        recycleMult: 0.62,
+        forwardMult: 1.38,
+        carryMult: 1.12,
+        dribbleAttemptMult: 1.08,
+        tempoMult: 0.88,
+        controlBonus: 0.5,
+        passAccBonus: 0.5,
+        crossBonus: 0.08,
+        shotQualityBonus: 2.4,
         boxDefBonus: -0.04,
-        pressBonus: 11,
-        foulRiskBonus: 0.024,
+        pressBonus: 15,
+        foulRiskBonus: 0.026,
         yellowBias: 0.11,
-        counterBonus: 0.08,
-        spaceBehindVulnerability: 0.15,
+        counterBonus: 0.1,
+        spaceBehindVulnerability: 0.16,
         throughBallBlock: -0.08,
         concedeLongShots: -0.04,
-        staminaCost: 1.22,
+        staminaCost: 1.24,
         oneTouchCapable: false,
       };
     case 'TIKI_TAKA':
       return {
-        offBallPush: 16,
-        onBallPush: 18,
-        widePushBonus: 0,
-        zagPushBonus: 4,
-        triangleMult: 1.98,
-        switchMult: 0.92,
-        recycleMult: 1.22,
-        forwardMult: 0.84,
-        carryMult: 1.06,
-        dribbleAttemptMult: 1.12,
-        tempoMult: 0.87,
-        controlBonus: 7.5,
-        passAccBonus: 6.0,
-        crossBonus: -0.14,
-        shotQualityBonus: 2.2,
+        offBallPush: 20,
+        onBallPush: 20,
+        widePushBonus: -4,
+        zagPushBonus: 8,
+        triangleMult: 2.32,
+        switchMult: 0.88,
+        recycleMult: 1.3,
+        forwardMult: 0.78,
+        carryMult: 1.1,
+        dribbleAttemptMult: 1.15,
+        tempoMult: 0.83,
+        controlBonus: 9.0,
+        passAccBonus: 7.5,
+        crossBonus: -0.18,
+        shotQualityBonus: 2.8,
         boxDefBonus: -0.02,
-        pressBonus: 3,
-        foulRiskBonus: -0.004,
+        pressBonus: 4,
+        foulRiskBonus: -0.005,
         yellowBias: 0,
         counterBonus: 0.0,
         spaceBehindVulnerability: 0.06,
@@ -626,83 +632,83 @@ function getPlayStyleProfile(id: PlayStyleId): PlayStyleProfile {
       };
     case 'JOGO_DIRETO':
       return {
-        offBallPush: -8,
-        onBallPush: 26,
-        widePushBonus: 12,
-        zagPushBonus: -8,
-        triangleMult: 0.44,
-        switchMult: 1.45,
-        recycleMult: 0.42,
-        forwardMult: 1.92,
-        carryMult: 0.86,
-        dribbleAttemptMult: 0.88,
-        tempoMult: 0.86,
+        offBallPush: -12,
+        onBallPush: 34,
+        widePushBonus: 16,
+        zagPushBonus: -12,
+        triangleMult: 0.36,
+        switchMult: 1.68,
+        recycleMult: 0.34,
+        forwardMult: 2.25,
+        carryMult: 0.84,
+        dribbleAttemptMult: 0.86,
+        tempoMult: 0.82,
         controlBonus: -2,
-        passAccBonus: -4.5,
-        crossBonus: 0.18,
-        shotQualityBonus: 1.4,
+        passAccBonus: -3.5,
+        crossBonus: 0.24,
+        shotQualityBonus: 1.8,
         boxDefBonus: 0.02,
         pressBonus: -1,
         foulRiskBonus: 0.005,
         yellowBias: 0,
-        counterBonus: 0.11,
+        counterBonus: 0.14,
         spaceBehindVulnerability: 0.0,
         throughBallBlock: 0.02,
         concedeLongShots: 0,
-        staminaCost: 0.97,
+        staminaCost: 0.96,
         oneTouchCapable: false,
       };
     case 'LINHA_BAIXA':
       return {
-        offBallPush: -34,
-        onBallPush: -10,
-        widePushBonus: -10,
-        zagPushBonus: -16,
-        triangleMult: 0.78,
-        switchMult: 0.9,
-        recycleMult: 1.38,
-        forwardMult: 1.12,
+        offBallPush: -48,
+        onBallPush: -14,
+        widePushBonus: -14,
+        zagPushBonus: -22,
+        triangleMult: 0.75,
+        switchMult: 0.92,
+        recycleMult: 1.48,
+        forwardMult: 1.18,
         carryMult: 0.82,
         dribbleAttemptMult: 0.82,
-        tempoMult: 1.09,
+        tempoMult: 1.1,
         controlBonus: 0,
-        passAccBonus: 1,
+        passAccBonus: 1.5,
         crossBonus: -0.04,
         shotQualityBonus: -1.8,
-        boxDefBonus: 0.16,
-        pressBonus: -6,
-        foulRiskBonus: -0.012,
+        boxDefBonus: 0.22,
+        pressBonus: -8,
+        foulRiskBonus: -0.014,
         yellowBias: -0.05,
-        counterBonus: 0.07,
-        spaceBehindVulnerability: -0.18,
-        throughBallBlock: 0.25,
-        concedeLongShots: 0.14,
-        staminaCost: 0.85,
+        counterBonus: 0.09,
+        spaceBehindVulnerability: -0.22,
+        throughBallBlock: 0.28,
+        concedeLongShots: 0.16,
+        staminaCost: 0.84,
         oneTouchCapable: false,
       };
     case 'ALAS_OFENSIVOS':
       return {
-        offBallPush: 10,
-        onBallPush: 22,
-        widePushBonus: 36,
-        zagPushBonus: 2,
-        triangleMult: 1.02,
-        switchMult: 1.72,
-        recycleMult: 0.88,
-        forwardMult: 1.18,
-        carryMult: 1.16,
-        dribbleAttemptMult: 1.16,
-        tempoMult: 0.95,
-        controlBonus: 1,
-        passAccBonus: 1,
-        crossBonus: 0.34,
-        shotQualityBonus: 1.2,
+        offBallPush: 14,
+        onBallPush: 28,
+        widePushBonus: 48,
+        zagPushBonus: 4,
+        triangleMult: 1.04,
+        switchMult: 1.98,
+        recycleMult: 0.82,
+        forwardMult: 1.24,
+        carryMult: 1.22,
+        dribbleAttemptMult: 1.2,
+        tempoMult: 0.92,
+        controlBonus: 1.5,
+        passAccBonus: 1.5,
+        crossBonus: 0.46,
+        shotQualityBonus: 1.6,
         boxDefBonus: -0.04,
-        pressBonus: 2,
+        pressBonus: 3,
         foulRiskBonus: 0.004,
         yellowBias: 0,
-        counterBonus: 0.06,
-        spaceBehindVulnerability: 0.14,
+        counterBonus: 0.08,
+        spaceBehindVulnerability: 0.15,
         throughBallBlock: -0.05,
         concedeLongShots: 0.02,
         staminaCost: 1.12,
@@ -710,26 +716,26 @@ function getPlayStyleProfile(id: PlayStyleId): PlayStyleProfile {
       };
     case 'TRANSICAO_RAPIDA':
       return {
-        offBallPush: 4,
-        onBallPush: 26,
-        widePushBonus: 16,
-        zagPushBonus: 0,
-        triangleMult: 0.96,
-        switchMult: 1.26,
-        recycleMult: 0.7,
-        forwardMult: 1.46,
-        carryMult: 1.24,
-        dribbleAttemptMult: 1.14,
-        tempoMult: 0.87,
-        controlBonus: 1,
-        passAccBonus: 0.5,
-        crossBonus: 0.1,
-        shotQualityBonus: 1.6,
+        offBallPush: 6,
+        onBallPush: 32,
+        widePushBonus: 20,
+        zagPushBonus: 2,
+        triangleMult: 0.92,
+        switchMult: 1.38,
+        recycleMult: 0.62,
+        forwardMult: 1.68,
+        carryMult: 1.32,
+        dribbleAttemptMult: 1.18,
+        tempoMult: 0.84,
+        controlBonus: 1.5,
+        passAccBonus: 1.0,
+        crossBonus: 0.14,
+        shotQualityBonus: 2.0,
         boxDefBonus: 0.02,
-        pressBonus: 3,
+        pressBonus: 4,
         foulRiskBonus: 0.006,
         yellowBias: 0.03,
-        counterBonus: 0.14,
+        counterBonus: 0.18,
         spaceBehindVulnerability: 0.05,
         throughBallBlock: 0,
         concedeLongShots: 0,
@@ -738,86 +744,86 @@ function getPlayStyleProfile(id: PlayStyleId): PlayStyleProfile {
       };
     case 'CONTROLE_DE_RITMO':
       return {
-        offBallPush: -4,
-        onBallPush: 6,
-        widePushBonus: 4,
+        offBallPush: -6,
+        onBallPush: 8,
+        widePushBonus: 6,
         zagPushBonus: -4,
-        triangleMult: 1.36,
-        switchMult: 1.22,
-        recycleMult: 1.56,
-        forwardMult: 0.78,
+        triangleMult: 1.52,
+        switchMult: 1.32,
+        recycleMult: 1.72,
+        forwardMult: 0.72,
         carryMult: 0.88,
         dribbleAttemptMult: 0.86,
-        tempoMult: 1.2,
-        controlBonus: 4.5,
-        passAccBonus: 4.0,
-        crossBonus: -0.05,
-        shotQualityBonus: 0,
-        boxDefBonus: 0.05,
+        tempoMult: 1.22,
+        controlBonus: 5.5,
+        passAccBonus: 5.0,
+        crossBonus: -0.06,
+        shotQualityBonus: 0.4,
+        boxDefBonus: 0.07,
         pressBonus: -2,
         foulRiskBonus: -0.008,
         yellowBias: -0.05,
         counterBonus: -0.03,
-        spaceBehindVulnerability: -0.04,
-        throughBallBlock: 0.05,
+        spaceBehindVulnerability: -0.05,
+        throughBallBlock: 0.06,
         concedeLongShots: 0,
-        staminaCost: 0.84,
+        staminaCost: 0.83,
         oneTouchCapable: false,
       };
     case 'TUDO_OU_NADA':
       return {
-        offBallPush: 30,
-        onBallPush: 42,
-        widePushBonus: 22,
-        zagPushBonus: 14,
-        triangleMult: 0.95,
-        switchMult: 1.25,
-        recycleMult: 0.35,
-        forwardMult: 1.82,
-        carryMult: 1.32,
-        dribbleAttemptMult: 1.32,
-        tempoMult: 0.81,
-        controlBonus: -1,
-        passAccBonus: -2.5,
-        crossBonus: 0.24,
-        shotQualityBonus: 6.2,
-        boxDefBonus: -0.14,
-        pressBonus: 7,
-        foulRiskBonus: 0.02,
+        offBallPush: 42,
+        onBallPush: 56,
+        widePushBonus: 28,
+        zagPushBonus: 20,
+        triangleMult: 0.96,
+        switchMult: 1.34,
+        recycleMult: 0.25,
+        forwardMult: 2.08,
+        carryMult: 1.42,
+        dribbleAttemptMult: 1.38,
+        tempoMult: 0.78,
+        controlBonus: 0,
+        passAccBonus: -2.0,
+        crossBonus: 0.32,
+        shotQualityBonus: 7.4,
+        boxDefBonus: -0.15,
+        pressBonus: 10,
+        foulRiskBonus: 0.022,
         yellowBias: 0.1,
-        counterBonus: 0.1,
-        spaceBehindVulnerability: 0.28,
-        throughBallBlock: -0.18,
-        concedeLongShots: -0.05,
+        counterBonus: 0.12,
+        spaceBehindVulnerability: 0.3,
+        throughBallBlock: -0.2,
+        concedeLongShots: -0.06,
         staminaCost: 1.28,
         oneTouchCapable: false,
       };
     default:
       return {
-        offBallPush: 8,
-        onBallPush: 12,
-        widePushBonus: 8,
-        zagPushBonus: 3,
-        triangleMult: 1.62,
-        switchMult: 1.38,
-        recycleMult: 1.48,
-        forwardMult: 0.72,
-        carryMult: 0.92,
-        dribbleAttemptMult: 0.95,
-        tempoMult: 1.06,
-        controlBonus: 5.5,
-        passAccBonus: 4.5,
-        crossBonus: -0.06,
-        shotQualityBonus: 0.5,
-        boxDefBonus: 0.02,
-        pressBonus: 1,
-        foulRiskBonus: -0.004,
+        offBallPush: 12,
+        onBallPush: 14,
+        widePushBonus: 10,
+        zagPushBonus: 6,
+        triangleMult: 1.85,
+        switchMult: 1.52,
+        recycleMult: 1.68,
+        forwardMult: 0.62,
+        carryMult: 0.9,
+        dribbleAttemptMult: 0.94,
+        tempoMult: 1.07,
+        controlBonus: 7.0,
+        passAccBonus: 6.0,
+        crossBonus: -0.08,
+        shotQualityBonus: 0.8,
+        boxDefBonus: 0.03,
+        pressBonus: 2,
+        foulRiskBonus: -0.005,
         yellowBias: -0.03,
         counterBonus: -0.04,
         spaceBehindVulnerability: 0.02,
         throughBallBlock: 0,
         concedeLongShots: 0,
-        staminaCost: 0.91,
+        staminaCost: 0.9,
         oneTouchCapable: true,
       };
   }
@@ -827,23 +833,23 @@ function getMentalityProfile(mentality: Mentality) {
   switch (mentality) {
     case 'RETRANCA':
       return {
-        shift: -44,
-        forwardMult: 0.65,
-        recycleMult: 1.6,
-        shotBonus: -3.2,
-        boxDefBonus: 0.13,
-        spaceBehindRisk: -0.12,
-        staminaMult: 0.86,
+        shift: -58,
+        forwardMult: 0.56,
+        recycleMult: 1.78,
+        shotBonus: -3.6,
+        boxDefBonus: 0.18,
+        spaceBehindRisk: -0.15,
+        staminaMult: 0.85,
       };
     case 'DEFENSIVO':
       return {
-        shift: -22,
-        forwardMult: 0.82,
-        recycleMult: 1.28,
-        shotBonus: -1.4,
-        boxDefBonus: 0.07,
-        spaceBehindRisk: -0.06,
-        staminaMult: 0.92,
+        shift: -28,
+        forwardMult: 0.78,
+        recycleMult: 1.36,
+        shotBonus: -1.6,
+        boxDefBonus: 0.1,
+        spaceBehindRisk: -0.08,
+        staminaMult: 0.91,
       };
     case 'EQUILIBRADO':
       return {
@@ -857,22 +863,22 @@ function getMentalityProfile(mentality: Mentality) {
       };
     case 'OFENSIVO':
       return {
-        shift: 24,
-        forwardMult: 1.26,
-        recycleMult: 0.72,
-        shotBonus: 2.0,
-        boxDefBonus: -0.05,
-        spaceBehindRisk: 0.07,
+        shift: 30,
+        forwardMult: 1.36,
+        recycleMult: 0.65,
+        shotBonus: 2.5,
+        boxDefBonus: -0.06,
+        spaceBehindRisk: 0.08,
         staminaMult: 1.08,
       };
     case 'ULTRAOFENSIVO':
       return {
-        shift: 44,
-        forwardMult: 1.52,
-        recycleMult: 0.44,
-        shotBonus: 4.4,
-        boxDefBonus: -0.12,
-        spaceBehindRisk: 0.16,
+        shift: 56,
+        forwardMult: 1.72,
+        recycleMult: 0.36,
+        shotBonus: 5.2,
+        boxDefBonus: -0.14,
+        spaceBehindRisk: 0.18,
         staminaMult: 1.18,
       };
   }
@@ -882,13 +888,13 @@ function getPressureProfile(pressure: PressureLevel) {
   switch (pressure) {
     case 'BAIXA':
       return {
-        pressShift: -12,
-        approachGap: 56,
-        pressMod: -8,
-        foulMod: -0.016,
-        yellowMod: -0.08,
-        staminaMult: 0.82,
-        spaceBehindRisk: -0.06,
+        pressShift: -20,
+        approachGap: 66,
+        pressMod: -11,
+        foulMod: -0.018,
+        yellowMod: -0.09,
+        staminaMult: 0.81,
+        spaceBehindRisk: -0.08,
       };
     case 'MEDIA':
       return {
@@ -902,13 +908,13 @@ function getPressureProfile(pressure: PressureLevel) {
       };
     case 'ALTA':
       return {
-        pressShift: 22,
-        approachGap: 24,
-        pressMod: 9.5,
-        foulMod: 0.026,
-        yellowMod: 0.13,
+        pressShift: 34,
+        approachGap: 16,
+        pressMod: 13.5,
+        foulMod: 0.028,
+        yellowMod: 0.14,
         staminaMult: 1.28,
-        spaceBehindRisk: 0.1,
+        spaceBehindRisk: 0.12,
       };
   }
 }
@@ -917,12 +923,12 @@ function getDefensiveLineProfile(line: DefensiveLine) {
   switch (line) {
     case 'RECUADA':
       return {
-        lineShift: -30,
-        maxZagOnBall: 385,
-        maxZagOffBall: 335,
-        throughBallBlock: 0.18,
-        longShotAllow: 0.11,
-        compactPressMod: -3,
+        lineShift: -44,
+        maxZagOnBall: 365,
+        maxZagOffBall: 308,
+        throughBallBlock: 0.22,
+        longShotAllow: 0.13,
+        compactPressMod: -4,
       };
     case 'EQUILIBRADA':
       return {
@@ -935,12 +941,12 @@ function getDefensiveLineProfile(line: DefensiveLine) {
       };
     case 'ADIANTADA':
       return {
-        lineShift: 30,
-        maxZagOnBall: 468,
-        maxZagOffBall: 422,
-        throughBallBlock: -0.19,
-        longShotAllow: -0.08,
-        compactPressMod: 5.5,
+        lineShift: 42,
+        maxZagOnBall: 486,
+        maxZagOffBall: 444,
+        throughBallBlock: -0.21,
+        longShotAllow: -0.09,
+        compactPressMod: 7.5,
       };
   }
 }
@@ -949,12 +955,12 @@ function getPassingProfile(passing: PassingStyle) {
   switch (passing) {
     case 'CURTO':
       return {
-        triangleMult: 1.48,
-        forwardMult: 0.74,
-        switchMult: 0.64,
-        longPassProb: 0.08,
-        passAccBonus: 6.5,
-        leadPx: 11,
+        triangleMult: 1.72,
+        forwardMult: 0.62,
+        switchMult: 0.56,
+        longPassProb: 0.05,
+        passAccBonus: 7.5,
+        leadPx: 9,
         arcBonus: 0,
       };
     case 'MISTO':
@@ -962,20 +968,20 @@ function getPassingProfile(passing: PassingStyle) {
         triangleMult: 1.0,
         forwardMult: 1.0,
         switchMult: 1.0,
-        longPassProb: 0.35,
+        longPassProb: 0.32,
         passAccBonus: 1.0,
-        leadPx: 16,
+        leadPx: 14,
         arcBonus: 3,
       };
     case 'LONGO':
       return {
-        triangleMult: 0.52,
-        forwardMult: 1.65,
-        switchMult: 1.56,
-        longPassProb: 0.88,
-        passAccBonus: -5.5,
-        leadPx: 26,
-        arcBonus: 11,
+        triangleMult: 0.44,
+        forwardMult: 1.88,
+        switchMult: 1.76,
+        longPassProb: 0.92,
+        passAccBonus: -4.5,
+        leadPx: 22,
+        arcBonus: 12,
       };
   }
 }
@@ -986,37 +992,37 @@ function getAttackFocusProfile(focus: AttackFocus | undefined) {
       return {
         id: 'LEFT' as AttackFocus,
         label: 'Ponta Esquerda',
-        forwardMult: 1.05,
-        crossMult: 1.32,
-        switchMult: 1.18,
-        carryMult: 1.14,
+        forwardMult: 1.08,
+        crossMult: 1.52,
+        switchMult: 1.32,
+        carryMult: 1.2,
       };
     case 'RIGHT':
       return {
         id: 'RIGHT' as AttackFocus,
         label: 'Ponta Direita',
-        forwardMult: 1.05,
-        crossMult: 1.32,
-        switchMult: 1.18,
-        carryMult: 1.14,
+        forwardMult: 1.08,
+        crossMult: 1.52,
+        switchMult: 1.32,
+        carryMult: 1.2,
       };
     case 'CENTER':
       return {
         id: 'CENTER' as AttackFocus,
         label: 'Pelo Centro',
-        forwardMult: 1.12,
-        crossMult: 0.55,
-        switchMult: 0.7,
-        carryMult: 1.1,
+        forwardMult: 1.24,
+        crossMult: 0.42,
+        switchMult: 0.58,
+        carryMult: 1.18,
       };
     case 'COUNTER':
       return {
         id: 'COUNTER' as AttackFocus,
         label: 'Contra-Ataque Direto',
-        forwardMult: 1.48,
-        crossMult: 0.9,
-        switchMult: 1.12,
-        carryMult: 1.32,
+        forwardMult: 1.68,
+        crossMult: 0.88,
+        switchMult: 1.2,
+        carryMult: 1.4,
       };
     default:
       return {
@@ -1391,19 +1397,33 @@ function aimPassAtReceiver(
   fromX: number,
   fromY: number,
   isHomeAtk: boolean,
-  forwardLead = 16,
+  forwardLead = 14,
   tempoMult = 1.0
 ): { x: number; y: number; durationSec: number } {
   const dir = isHomeAtk ? 1 : -1;
   const fallbackX = Math.max(95, Math.min(905, fromX + dir * 70));
   const rPos = getLiveCoord(state, receiver.id, fallbackX, fromY);
 
-  // Only lead forward if it doesn't push center-backs past midfield or out of bounds
+  // Respect offside line on forward leads so smart passes don't throw onside runners into unnecessary offsides
+  const oppLineX = isHomeAtk
+    ? state.offsideLineAwayX ?? 755
+    : state.offsideLineHomeX ?? 245;
+  const maxOnsideX = isHomeAtk
+    ? Math.max(oppLineX, fromX) - 2
+    : Math.min(oppLineX, fromX) + 2;
+
   const safeLead =
     receiver.position === 'ZAG' || receiver.position === 'GOL'
       ? 0
       : forwardLead;
   let tx = Math.max(70, Math.min(930, rPos.x + dir * safeLead));
+  if (!state.isFutsal && safeLead > 0) {
+    if (isHomeAtk && rPos.x <= maxOnsideX + 2 && tx > maxOnsideX) {
+      tx = Math.max(rPos.x, maxOnsideX);
+    } else if (!isHomeAtk && rPos.x >= maxOnsideX - 2 && tx < maxOnsideX) {
+      tx = Math.min(rPos.x, maxOnsideX);
+    }
+  }
   const ty = Math.max(54, Math.min(546, rPos.y));
 
   if (receiver.position === 'ZAG') {
@@ -1435,7 +1455,8 @@ function getSlotCoordinates(
   throwInSideY: 'TOP' | 'BOTTOM',
   duelDefenderId: string | null,
   motionKind: MotionKind,
-  playerLivePos?: Record<string, { x: number; y: number }>
+  playerLivePos?: Record<string, { x: number; y: number }>,
+  oppSecondLastX?: number
 ): { x: number; y: number } {
   const formationId = team.tactics.formation;
   const slots = FORMATIONS[formationId];
@@ -1693,26 +1714,26 @@ function getSlotCoordinates(
 
   // Individual Player Instructions & Star Signatures (spatial positioning)
   if (instr.stayForward && role !== 'GOL') {
-    baseX += dir * (hasBall ? 28 : 88);
+    baseX += dir * (hasBall ? 18 : 48);
   }
   if (instr.campInBox && role !== 'GOL') {
     if (hasBall) {
-      const boxTargetX = isHome ? (isFutsal ? 842 : 876) : (isFutsal ? 158 : 124);
-      baseX = baseX * 0.42 + boxTargetX * 0.58;
-      baseY = baseY * 0.46 + 300 * 0.54;
+      const boxTargetX = isHome ? (isFutsal ? 842 : 865) : (isFutsal ? 158 : 135);
+      baseX = baseX * 0.5 + boxTargetX * 0.5;
+      baseY = baseY * 0.48 + 300 * 0.52;
     } else {
-      baseX += dir * 52;
+      baseX += dir * 32;
     }
   }
   if (instr.infiltrateSpeed && role !== 'GOL' && hasBall) {
-    baseX += dir * (phase === 'TRANSITION' ? 54 : 34);
+    baseX += dir * (phase === 'TRANSITION' ? 38 : 22);
   }
   if (instr.freePlaymaker && hasBall && role !== 'GOL' && role !== 'ZAG') {
     baseX = baseX * 0.78 + ballX * 0.22;
     baseY = baseY * 0.72 + ballY * 0.28;
   }
   if (instr.attackSupport && hasBall && role !== 'GOL' && role !== 'ZAG') {
-    baseX += dir * 48;
+    baseX += dir * 40;
   }
   if (instr.tightMark && !hasBall && role !== 'GOL') {
     baseX += dir * 14;
@@ -1722,18 +1743,18 @@ function getSlotCoordinates(
     baseX -= dir * (hasBall ? 34 : 26);
   }
 
-  // Natural attacker shoulder-run surge in 11v11 open play (creates authentic offside traps & runs in behind)
+  // Smart attacker timing near offside line (holds run onside most of the time, occasional rare timed gamble)
   if (
     !isFutsal &&
     hasBall &&
     (role === 'ATA' || role === 'PE' || role === 'PD' || instr.infiltrateSpeed) &&
     (phase === 'BUILD_UP' || phase === 'TRANSITION') &&
-    (isHome ? ballX > 430 : ballX < 570)
+    (isHome ? ballX > 440 : ballX < 560)
   ) {
-    const shoulderWave = Math.sin(minuteFloat * 2.75 + slotIndex * 1.9 + (isHome ? 0.3 : 1.7));
-    const waveTrigger = instr.infiltrateSpeed ? 0.04 : 0.38;
+    const shoulderWave = Math.sin(minuteFloat * 2.4 + slotIndex * 1.9 + (isHome ? 0.3 : 1.7));
+    const waveTrigger = instr.infiltrateSpeed ? 0.55 : 0.78;
     if (shoulderWave > waveTrigger) {
-      baseX += dir * ((instr.infiltrateSpeed ? 28 : 16) + (shoulderWave - waveTrigger) * 38);
+      baseX += dir * ((instr.infiltrateSpeed ? 14 : 8) + (shoulderWave - waveTrigger) * 18);
     }
   }
 
@@ -1831,6 +1852,31 @@ function getSlotCoordinates(
   const driftPhase = minuteFloat * 1.15 + slotIndex * 2.17 + (isHome ? 0 : 1.3);
   baseX += Math.sin(driftPhase) * 10;
   baseY += Math.cos(driftPhase * 0.85) * 8;
+
+  // Intelligent offside awareness: off-ball attackers hold their run right behind the 2nd-last defender
+  // instead of constantly camping deep behind the defensive line.
+  if (
+    !isFutsal &&
+    hasBall &&
+    typeof oppSecondLastX === 'number' &&
+    isOpenPlayPhase &&
+    phase !== 'FULLTIME' &&
+    phase !== 'PENALTY_SHOOTOUT'
+  ) {
+    const lineLimitX = isHome
+      ? Math.max(500, Math.max(oppSecondLastX, ballX))
+      : Math.min(500, Math.min(oppSecondLastX, ballX));
+    // Allow only a rare razor-thin timing gamble on fast breakouts so offsides still exist realistically,
+    // while keeping attackers onside ~92% of the time.
+    const gambleWave = Math.sin(minuteFloat * 2.9 + slotIndex * 2.3);
+    const rareGamble =
+      (role === 'ATA' || instr.infiltrateSpeed) && gambleWave > 0.9 ? 4 : -7;
+    if (isHome) {
+      baseX = Math.min(baseX, lineLimitX + rareGamble);
+    } else {
+      baseX = Math.max(baseX, lineLimitX - rareGamble);
+    }
+  }
 
   // Set piece spatial choreography
   if (phase === 'SET_PIECE_CORNER') {
@@ -1962,6 +2008,23 @@ function getSecondLastOpponent(
   };
 }
 
+function isCandidateOffsideNow(
+  state: TacticalMatchState,
+  defPlayers: Player[],
+  candidate: Player,
+  fromX: number,
+  isHomeAtk: boolean
+): boolean {
+  if (state.isFutsal || candidate.position === 'GOL') return false;
+  const { secondLastX } = getSecondLastOpponent(state, defPlayers, isHomeAtk);
+  const cPos = getLiveCoord(state, candidate.id, fromX, 300);
+  const inOppHalf = isHomeAtk ? cPos.x > 502 : cPos.x < 498;
+  const aheadOfBall = isHomeAtk ? cPos.x > fromX + 3 : cPos.x < fromX - 3;
+  if (!inOppHalf || !aheadOfBall) return false;
+  const margin = isHomeAtk ? cPos.x - secondLastX : secondLastX - cPos.x;
+  return margin > 2.5;
+}
+
 function checkOffsideOnPass(
   state: TacticalMatchState,
   defPlayers: Player[],
@@ -1991,18 +2054,18 @@ function checkOffsideOnPass(
   }
 
   const clearMargin = isHomeAtk ? rPos.x - secondLastX : secondLastX - rPos.x;
-  const clearlyPastLine = clearMargin > 2.0;
-  const razorCloseToLine = Math.abs(rPos.x - secondLastX) <= 10;
+  const clearlyPastLine = clearMargin > 6.5;
+  const razorCloseToLine = clearMargin > -1.0 && clearMargin <= 6.5;
 
   const baseTrapChance =
     defTeam.tactics.defensiveLine === 'ADIANTADA'
-      ? 0.14
+      ? 0.045
       : defTeam.tactics.defensiveLine === 'EQUILIBRADA'
-      ? 0.075
-      : 0.03;
-  const trapChance = baseTrapChance + (defTeam.tactics.opponentPlan?.offsideTrap ? 0.11 : 0);
+      ? 0.018
+      : 0.006;
+  const trapChance = baseTrapChance + (defTeam.tactics.opponentPlan?.offsideTrap ? 0.06 : 0);
 
-  const flagProb = clearMargin > 7 ? 0.96 : 0.88;
+  const flagProb = clearMargin > 12 ? 0.92 : 0.78;
   const offside =
     (clearlyPastLine && Math.random() < flagProb) ||
     (razorCloseToLine && Math.random() < trapChance);
@@ -2020,10 +2083,27 @@ export function computeTargetPositions(
   homePositions: ({ x: number; y: number; player: Player; slotIdx: number } | null)[];
   awayPositions: ({ x: number; y: number; player: Player; slotIdx: number } | null)[];
 } {
+  const computeOppSecondLast = (team: LiveTeamState, isHomeDef: boolean) => {
+    const xs = team.onPitchIds
+      .filter((pid): pid is string => Boolean(pid))
+      .map((pid) => {
+        const p = team.club.players.find((pl) => pl.id === pid);
+        const live = state.playerLivePos?.[pid];
+        if (live) return live.x;
+        return p?.position === 'GOL' ? (isHomeDef ? 58 : 942) : isHomeDef ? 255 : 745;
+      })
+      .sort((a, b) => (isHomeDef ? a - b : b - a));
+    return xs[1] ?? xs[0] ?? (isHomeDef ? 255 : 745);
+  };
+
+  const homeSecondLastX = computeOppSecondLast(state.home, true);
+  const awaySecondLastX = computeOppSecondLast(state.away, false);
+
   const buildFor = (team: LiveTeamState, isHome: boolean) => {
     const hasBall =
       (isHome && state.possessionSide === 'HOME') ||
       (!isHome && state.possessionSide === 'AWAY');
+    const oppLineX = isHome ? awaySecondLastX : homeSecondLastX;
 
     return team.onPitchIds.map((pid, idx) => {
       if (!pid) return null;
@@ -2093,7 +2173,8 @@ export function computeTargetPositions(
         state.throwInSideY,
         state.duelDefenderId,
         state.motionKind,
-        state.playerLivePos
+        state.playerLivePos,
+        oppLineX
       );
       return { ...coords, player, slotIdx: idx };
     });
@@ -2160,9 +2241,12 @@ export interface QueuedSubstitution {
   inPlayerId: string;
 }
 
+export type HalftimePepTalkKind = 'ENERGY_CALM' | 'ALL_OUT_FIRE' | 'DEFENSE_FOCUS';
+
 export interface HalftimeTeamDraft {
   tacticsPatch?: Partial<TeamTactics>;
   substitutions?: QueuedSubstitution[];
+  pepTalk?: HalftimePepTalkKind;
 }
 
 export function cloneLiveTeamState(team: LiveTeamState): LiveTeamState {
@@ -2392,10 +2476,58 @@ export function applyHalftimeCommitAndStartSecondHalf(
     }
   }
 
+  const applyPepTalkToTeam = (team: LiveTeamState, pepTalk?: HalftimePepTalkKind) => {
+    if (!pepTalk) return;
+    team.onPitchIds.forEach((pid) => {
+      if (!pid || team.injuredIds[pid]) return;
+      if (pepTalk === 'ENERGY_CALM') {
+        team.liveEnergy[pid] = Math.min(99, (team.liveEnergy[pid] ?? 80) + 6);
+        team.liveNervousness[pid] = Math.max(5, (team.liveNervousness[pid] ?? 16) - 8);
+        team.liveConfidence[pid] = Math.min(99, (team.liveConfidence[pid] ?? 68) + 4);
+      } else if (pepTalk === 'ALL_OUT_FIRE') {
+        team.liveConfidence[pid] = Math.min(99, (team.liveConfidence[pid] ?? 68) + 10);
+        team.liveNervousness[pid] = Math.max(5, (team.liveNervousness[pid] ?? 16) - 3);
+      } else if (pepTalk === 'DEFENSE_FOCUS') {
+        team.liveConfidence[pid] = Math.min(99, (team.liveConfidence[pid] ?? 68) + 6);
+        team.liveNervousness[pid] = Math.max(5, (team.liveNervousness[pid] ?? 16) - 6);
+      }
+    });
+  };
+  applyPepTalkToTeam(home, homeDraft?.pepTalk);
+  applyPepTalkToTeam(away, awayDraft?.pepTalk);
+
+  const pepTalkLabel = (pepTalk?: HalftimePepTalkKind) =>
+    pepTalk === 'ENERGY_CALM'
+      ? 'Preleção calma & fôlego (+Energia/+Calma)'
+      : pepTalk === 'ALL_OUT_FIRE'
+      ? 'Preleção de raça máxima (+Confiança ofensiva)'
+      : pepTalk === 'DEFENSE_FOCUS'
+      ? 'Preleção foco defensivo (+Concentração)'
+      : null;
+
   const homeApplied = previewTeamWithHalftimeDraft(home, homeDraft, secondHalfStartMin);
   const awayApplied = previewTeamWithHalftimeDraft(away, awayDraft, secondHalfStartMin);
   home = homeApplied.team;
   away = awayApplied.team;
+
+  const homePep = pepTalkLabel(homeDraft?.pepTalk);
+  const awayPep = pepTalkLabel(awayDraft?.pepTalk);
+  if (homePep) {
+    homeApplied.events.push({
+      minute: secondHalfStartMin,
+      type: 'SUBSTITUTION',
+      teamId: home.club.id,
+      description: `${home.club.identity.sigla}: ${homePep}.`,
+    });
+  }
+  if (awayPep) {
+    awayApplied.events.push({
+      minute: secondHalfStartMin,
+      type: 'SUBSTITUTION',
+      teamId: away.club.id,
+      description: `${away.club.identity.sigla}: ${awayPep}.`,
+    });
+  }
 
   if (homeApplied.tacticSummary) home.lastAiDecision = homeApplied.tacticSummary;
   if (awayApplied.tacticSummary) away.lastAiDecision = awayApplied.tacticSummary;
@@ -3029,29 +3161,35 @@ export function stepTacticalMatchTick(
     ...atkStylePRaw,
     passAccBonus:
       atkStylePRaw.passAccBonus +
-      (atkShout === 'CALM' ? 5.5 : 0) +
-      (atkOrder === 'POSSESSION_CALM' ? 6.5 : 0),
+      (atkShout === 'CALM' ? 6.5 : 0) +
+      (atkOrder === 'POSSESSION_CALM' ? 7.0 : 0),
     controlBonus:
-      atkStylePRaw.controlBonus + (atkOrder === 'POSSESSION_CALM' ? 5.5 : 0),
+      atkStylePRaw.controlBonus + (atkOrder === 'POSSESSION_CALM' ? 6.0 : 0),
     shotQualityBonus:
       atkStylePRaw.shotQualityBonus +
-      (atkShout === 'ROAR' ? 2.6 : atkShout === 'COUNTER' ? 1.5 : 0) +
-      (atkOrder === 'LONG_SHOTS_NOW' ? 1.8 : atkOrder === 'BOX_CROSSES' ? 1.4 : 0),
+      (atkShout === 'ROAR' ? 3.2 : atkShout === 'SHOOT_ON_SIGHT' ? 2.6 : atkShout === 'COUNTER' ? 1.8 : 0) +
+      (atkOrder === 'LONG_SHOTS_NOW' ? 2.2 : atkOrder === 'BOX_CROSSES' ? 1.6 : 0),
     counterBonus:
       atkStylePRaw.counterBonus +
-      (atkShout === 'COUNTER' ? 0.14 : 0) +
-      (atkOrder === 'COUNTER_TRAP' ? 0.18 : 0),
+      (atkShout === 'COUNTER' ? 0.16 : 0) +
+      (atkOrder === 'COUNTER_TRAP' ? 0.2 : 0),
     crossBonus:
-      atkStylePRaw.crossBonus + (atkOrder === 'BOX_CROSSES' ? 0.24 : 0),
+      atkStylePRaw.crossBonus + (atkOrder === 'BOX_CROSSES' ? 0.28 : 0),
     triangleMult:
-      atkStylePRaw.triangleMult * (atkOrder === 'POSSESSION_CALM' ? 1.32 : 1),
+      atkStylePRaw.triangleMult *
+      (atkShout === 'CALM' ? 1.25 : 1) *
+      (atkOrder === 'POSSESSION_CALM' ? 1.38 : 1),
     forwardMult:
       atkStylePRaw.forwardMult *
-      (atkShout === 'COUNTER' ? 1.24 : 1) *
-      (atkOrder === 'COUNTER_TRAP' ? 1.34 : 1),
+      (atkShout === 'COUNTER' ? 1.32 : 1) *
+      (atkOrder === 'COUNTER_TRAP' ? 1.4 : 1),
     tempoMult:
       atkStylePRaw.tempoMult *
-      (atkShout === 'CALM' || atkOrder === 'POSSESSION_CALM' ? 1.06 : atkShout === 'COUNTER' || atkOrder === 'COUNTER_TRAP' ? 0.9 : 1),
+      (atkShout === 'CALM' || atkOrder === 'POSSESSION_CALM'
+        ? 1.07
+        : atkShout === 'COUNTER' || atkOrder === 'COUNTER_TRAP'
+        ? 0.88
+        : 1),
   };
 
   const defStylePRaw = getPlayStyleProfile(defTeam.tactics.playStyle);
@@ -3059,12 +3197,14 @@ export function stepTacticalMatchTick(
     ...defStylePRaw,
     pressBonus:
       defStylePRaw.pressBonus +
-      (defShout === 'PRESSURE' ? 8 : defShout === 'ROAR' ? 4 : 0) +
-      (defOrder === 'BLITZ_PRESS' ? 10 : 0),
+      (defShout === 'PRESSURE' ? 10 : defShout === 'ROAR' ? 5 : defShout === 'LOCK_BOX' ? 4 : 0) +
+      (defOrder === 'BLITZ_PRESS' ? 12 : 0),
     boxDefBonus:
       defStylePRaw.boxDefBonus +
-      (defShout === 'CALM' ? 0.05 : 0) +
-      (defOrder === 'LOCK_DEFENSE' ? 0.14 : 0),
+      (defShout === 'CALM' ? 0.06 : defShout === 'LOCK_BOX' ? 0.18 : 0) +
+      (defOrder === 'LOCK_DEFENSE' ? 0.16 : 0),
+    throughBallBlock:
+      defStylePRaw.throughBallBlock + (defShout === 'LOCK_BOX' ? 0.18 : 0),
   };
 
   const atkFormP = FORMATION_PROFILES[atkTeam.tactics.formation];
@@ -3072,8 +3212,14 @@ export function stepTacticalMatchTick(
   const atkMentP = getMentalityProfile(atkTeam.tactics.mentality);
   const defMentPRaw = getMentalityProfile(defTeam.tactics.mentality);
   const defMentP =
-    defOrder === 'LOCK_DEFENSE'
-      ? { ...defMentPRaw, boxDefBonus: defMentPRaw.boxDefBonus + 0.12 }
+    defOrder === 'LOCK_DEFENSE' || defShout === 'LOCK_BOX'
+      ? {
+          ...defMentPRaw,
+          boxDefBonus:
+            defMentPRaw.boxDefBonus +
+            (defOrder === 'LOCK_DEFENSE' ? 0.12 : 0) +
+            (defShout === 'LOCK_BOX' ? 0.12 : 0),
+        }
       : defMentPRaw;
   const defPressPRaw = getPressureProfile(defTeam.tactics.pressure);
   const defPressP =
@@ -3082,8 +3228,8 @@ export function stepTacticalMatchTick(
           ...defPressPRaw,
           pressMod:
             defPressPRaw.pressMod +
-            (defShout === 'PRESSURE' ? 6 : 0) +
-            (defOrder === 'BLITZ_PRESS' ? 8 : 0),
+            (defShout === 'PRESSURE' ? 7 : 0) +
+            (defOrder === 'BLITZ_PRESS' ? 9 : 0),
         }
       : defPressPRaw;
   const defLineP = getDefensiveLineProfile(defTeam.tactics.defensiveLine);
@@ -3444,9 +3590,10 @@ export function stepTacticalMatchTick(
         atkPlayers.filter((p) => p.id !== taker.id && p.position !== 'GOL'),
         (p) => {
           if (p.position === 'ZAG' && atkZone >= 45) return 0.01;
-          return ['ATA', 'PE', 'PD', 'MEI', 'MC'].includes(p.position)
+          const base = ['ATA', 'PE', 'PD', 'MEI', 'MC'].includes(p.position)
             ? p.stats.pas + p.stats.fis
             : p.stats.pas * 0.5;
+          return base * (isCandidateOffsideNow(prev, defPlayers, p, fromX, isHomeAtk) ? 0.03 : 1);
         }
       );
       const aim = aimPassAtReceiver(prev, receiver, fromX, fromY, isHomeAtk, 14);
@@ -4146,7 +4293,10 @@ export function stepTacticalMatchTick(
             const baseW = ['ATA', 'MEI', 'PD', 'PE'].includes(p.position)
               ? p.stats.fin + p.stats.fis
               : 15;
-            return baseW * pInstr.boxTargetMult;
+            const onsideMult = isCandidateOffsideNow(prev, defPlayers, p, fromX, isHomeAtk)
+              ? 0.05
+              : 1;
+            return baseW * pInstr.boxTargetMult * onsideMult;
           }
         );
         const crossAimX = isHomeAtk ? (isFutsal ? 870 : 898) : (isFutsal ? 130 : 102);
@@ -4223,7 +4373,12 @@ export function stepTacticalMatchTick(
       } else {
         const target = pickWeightedPlayer(
           atkPlayers.filter((p) => p.id !== shooter.id && p.position !== 'GOL'),
-          (p) => (['MEI', 'ATA', 'MC'].includes(p.position) ? p.stats.pas + p.stats.fin : 20)
+          (p) => {
+            const base = ['MEI', 'ATA', 'MC'].includes(p.position)
+              ? p.stats.pas + p.stats.fin
+              : 20;
+            return base * (isCandidateOffsideNow(prev, defPlayers, p, fromX, isHomeAtk) ? 0.04 : 1);
+          }
         );
         const aim = aimPassAtReceiver(prev, target, fromX, fromY, isHomeAtk, 10, atkStyleP.tempoMult);
         const cutOffside = checkOffsideOnPass(
@@ -4958,7 +5113,8 @@ export function stepTacticalMatchTick(
               : 0)) *
             passerPers.longShotBias *
             passerInstr.longShotMult *
-            (atkOrder === 'LONG_SHOTS_NOW' ? 1.85 : 1) *
+            (atkShout === 'SHOOT_ON_SIGHT' ? 2.0 : 1) *
+            (atkOrder === 'LONG_SHOTS_NOW' ? 1.95 : 1) *
             (atkPlan?.shotInstruction === 'LONG_SHOTS'
               ? 2.25
               : atkPlan?.shotInstruction === 'INSIDE_BOX'
@@ -5284,6 +5440,7 @@ export function stepTacticalMatchTick(
         const returnPartner = prev.triangleReturnId
           ? candidates.find((p) => {
               if (p.id !== prev.triangleReturnId) return false;
+              if (isCandidateOffsideNow(prev, defPlayers, p, fromX, isHomeAtk)) return false;
               const retPos = getLiveCoord(prev, p.id, fromX, fromY);
               return isHomeAtk ? retPos.x > fromX + 12 : retPos.x < fromX - 12;
             })
@@ -5304,10 +5461,11 @@ export function stepTacticalMatchTick(
                 let w = (p.stats.pas + p.stats.dri) * prox * forwardBonus * spaceBonus;
                 if (['MC', 'MEI', 'VOL'].includes(p.position)) w *= 1.55;
                 if (['PE', 'PD', 'ATA'].includes(p.position) && atkZone > 42) w *= 1.45;
-                if (atkFocusP.id === 'LEFT' && (p.position === 'PE' || p.position === 'LE')) w *= 1.65;
-                if (atkFocusP.id === 'RIGHT' && (p.position === 'PD' || p.position === 'LD')) w *= 1.65;
-                if (atkFocusP.id === 'CENTER' && (p.position === 'MEI' || p.position === 'MC' || p.position === 'ATA')) w *= 1.65;
+                if (atkFocusP.id === 'LEFT' && (p.position === 'PE' || p.position === 'LE')) w *= 1.75;
+                if (atkFocusP.id === 'RIGHT' && (p.position === 'PD' || p.position === 'LD')) w *= 1.75;
+                if (atkFocusP.id === 'CENTER' && (p.position === 'MEI' || p.position === 'MC' || p.position === 'ATA')) w *= 1.75;
                 if (p.position === 'ZAG' && atkZone >= 38) w *= 0.2;
+                if (isCandidateOffsideNow(prev, defPlayers, p, fromX, isHomeAtk)) w *= 0.02;
                 return w;
               });
 
@@ -5444,8 +5602,9 @@ export function stepTacticalMatchTick(
             const onOppositeFlank = targetSideTop ? rPos.y < 270 : rPos.y > 330;
             const flankWeight = onOppositeFlank ? 3.2 : 0.4;
             let w = (['PE', 'PD', 'LE', 'LD'].includes(p.position) ? p.stats.vel * 2.0 : p.stats.pas) * flankWeight;
-            if (atkFocusP.id === 'LEFT' && (p.position === 'PE' || p.position === 'LE')) w *= 1.85;
-            if (atkFocusP.id === 'RIGHT' && (p.position === 'PD' || p.position === 'LD')) w *= 1.85;
+            if (atkFocusP.id === 'LEFT' && (p.position === 'PE' || p.position === 'LE')) w *= 1.95;
+            if (atkFocusP.id === 'RIGHT' && (p.position === 'PD' || p.position === 'LD')) w *= 1.95;
+            if (isCandidateOffsideNow(prev, defPlayers, p, fromX, isHomeAtk)) w *= 0.03;
             return w;
           }
         );
@@ -5589,10 +5748,13 @@ export function stepTacticalMatchTick(
               (isAhead ? 2.25 : 0.42) *
               laneBonus;
             if (['ATA', 'PE', 'PD', 'MEI'].includes(p.position)) w *= 1.6;
-            if (atkFocusP.id === 'LEFT' && (p.position === 'PE' || p.position === 'LE')) w *= 1.95;
-            if (atkFocusP.id === 'RIGHT' && (p.position === 'PD' || p.position === 'LD')) w *= 1.95;
-            if (atkFocusP.id === 'CENTER' && (p.position === 'MEI' || p.position === 'ATA')) w *= 1.85;
-            if (atkFocusP.id === 'COUNTER' && ['ATA', 'PE', 'PD'].includes(p.position)) w *= 1.75;
+            if (atkFocusP.id === 'LEFT' && (p.position === 'PE' || p.position === 'LE')) w *= 2.05;
+            if (atkFocusP.id === 'RIGHT' && (p.position === 'PD' || p.position === 'LD')) w *= 2.05;
+            if (atkFocusP.id === 'CENTER' && (p.position === 'MEI' || p.position === 'ATA')) w *= 1.95;
+            if (atkFocusP.id === 'COUNTER' && ['ATA', 'PE', 'PD'].includes(p.position)) w *= 1.85;
+            if (isCandidateOffsideNow(prev, defPlayers, p, fromX, isHomeAtk)) {
+              w *= passerPers.id === 'MAESTRO' || pasStat >= 76 ? 0.015 : 0.03;
+            }
             return w;
           }
         );
@@ -6214,7 +6376,9 @@ export function resolveInteractivePenaltyKick(
     corner: 'LEFT' | 'CENTER' | 'RIGHT';
     precision01: number;
     power01: number;
+    height?: 'LOW' | 'MID' | 'TOP';
     gkDiveChoice?: 'LEFT' | 'CENTER' | 'RIGHT';
+    gkBluff?: boolean;
     userSide: 'HOME' | 'AWAY';
   }
 ): {
@@ -6255,7 +6419,7 @@ export function resolveInteractivePenaltyKick(
     : corners[Math.floor(Math.random() * corners.length)];
 
   // Goleiro lê o batedor quando IA defende (baseado em def/OVR + leitura)
-  const gkReadChance = Math.max(0.24, Math.min(0.56, 0.28 + (gkAbility - 70) * 0.009));
+  const gkReadChance = Math.max(0.24, Math.min(0.52, 0.27 + (gkAbility - 70) * 0.008));
   let gkDive: 'LEFT' | 'CENTER' | 'RIGHT';
   if (!isUserKicking && params.gkDiveChoice) {
     gkDive = params.gkDiveChoice;
@@ -6268,13 +6432,45 @@ export function resolveInteractivePenaltyKick(
 
   const precision = Math.max(0.1, Math.min(1, params.precision01));
   const power = Math.max(0.2, Math.min(1, params.power01));
-  const missRisk = Math.max(0.03, (1 - precision) * 0.34 + pressure * 0.14 - (takerFin - 72) * 0.003);
+  const height = params.height ?? 'MID';
+  const heightMissMod = height === 'LOW' ? 0.72 : height === 'TOP' ? 1.24 : 1;
+  const bluffMissBonus = !isUserKicking && params.gkBluff ? 0.055 : 0;
+  const missRisk = Math.max(
+    0.03,
+    ((1 - precision) * 0.3 + pressure * 0.12 - (takerFin - 72) * 0.003) * heightMissMod +
+      bluffMissBonus
+  );
 
   let outcome: 'GOAL' | 'SAVED' | 'MISS' = 'GOAL';
   if (Math.random() < missRisk) {
     outcome = 'MISS';
   } else if (gkDive === kickerCorner) {
-    const beatGkProb = Math.max(0.25, Math.min(0.75, 0.3 + precision * 0.28 + power * 0.18 - (gkAbility - 72) * 0.01));
+    // Se o goleiro acertou o canto, defender deve ser a regra (só bola perfeita no ângulo vence)
+    const userGuessedRight = !isUserKicking && Boolean(params.gkDiveChoice);
+    let beatGkProb: number;
+    if (kickerCorner === 'CENTER') {
+      beatGkProb = userGuessedRight ? 0.04 : 0.08;
+    } else if (userGuessedRight) {
+      beatGkProb = Math.max(
+        0.04,
+        Math.min(
+          0.15,
+          0.06 + (takerFin - gkAbility) * 0.004 + (height === 'TOP' ? 0.04 : 0)
+        )
+      );
+    } else {
+      beatGkProb = Math.max(
+        0.08,
+        Math.min(
+          0.25,
+          0.11 +
+            (precision - 0.5) * 0.14 +
+            (power - 0.6) * 0.1 +
+            (height === 'TOP' ? 0.06 : 0) -
+            (gkAbility - 74) * 0.008
+        )
+      );
+    }
     outcome = Math.random() < beatGkProb ? 'GOAL' : 'SAVED';
   }
 
@@ -6386,7 +6582,9 @@ export function resolveInteractiveShootoutKick(
     corner: 'LEFT' | 'CENTER' | 'RIGHT';
     precision01: number;
     power01: number;
+    height?: 'LOW' | 'MID' | 'TOP';
     gkDiveChoice?: 'LEFT' | 'CENTER' | 'RIGHT';
+    gkBluff?: boolean;
     userSide: 'HOME' | 'AWAY';
   }
 ): {
@@ -6419,7 +6617,7 @@ export function resolveInteractiveShootoutKick(
 
   const gkAbility =
     effStat(gk, 'def', defTeam.liveEnergy[gk.id] ?? 90, defTeam.club.morale) * 0.55 + gk.ovr * 0.45;
-  const gkReadChance = Math.max(0.24, Math.min(0.55, 0.27 + (gkAbility - 70) * 0.008));
+  const gkReadChance = Math.max(0.24, Math.min(0.5, 0.26 + (gkAbility - 70) * 0.0075));
 
   let gkDive: 'LEFT' | 'CENTER' | 'RIGHT';
   if (!isUserKicking && params.gkDiveChoice) {
@@ -6434,12 +6632,44 @@ export function resolveInteractiveShootoutKick(
   const pressure = Math.min(0.96, computePenaltyPressure(prev, kicker.id, side) + 0.14);
   const precision = Math.max(0.1, Math.min(1, params.precision01));
   const power = Math.max(0.2, Math.min(1, params.power01));
-  const missRisk = Math.max(0.03, (1 - precision) * 0.32 + pressure * 0.12);
+  const height = params.height ?? 'MID';
+  const heightMissMod = height === 'LOW' ? 0.72 : height === 'TOP' ? 1.24 : 1;
+  const bluffMissBonus = !isUserKicking && params.gkBluff ? 0.055 : 0;
+  const missRisk = Math.max(
+    0.03,
+    ((1 - precision) * 0.28 + pressure * 0.11 - (kicker.stats.fin - 72) * 0.003) * heightMissMod +
+      bluffMissBonus
+  );
 
   let outcome: 'GOAL' | 'SAVED' | 'MISS' = 'GOAL';
-  if (Math.random() < missRisk) outcome = 'MISS';
-  else if (gkDive === kickerCorner) {
-    const beatProb = Math.max(0.24, Math.min(0.76, 0.32 + precision * 0.26 + power * 0.18 - (gkAbility - 72) * 0.01));
+  if (Math.random() < missRisk) {
+    outcome = 'MISS';
+  } else if (gkDive === kickerCorner) {
+    const userGuessedRight = !isUserKicking && Boolean(params.gkDiveChoice);
+    let beatProb: number;
+    if (kickerCorner === 'CENTER') {
+      beatProb = userGuessedRight ? 0.04 : 0.08;
+    } else if (userGuessedRight) {
+      beatProb = Math.max(
+        0.04,
+        Math.min(
+          0.15,
+          0.06 + (kicker.stats.fin - gkAbility) * 0.004 + (height === 'TOP' ? 0.04 : 0)
+        )
+      );
+    } else {
+      beatProb = Math.max(
+        0.08,
+        Math.min(
+          0.25,
+          0.11 +
+            (precision - 0.5) * 0.14 +
+            (power - 0.6) * 0.1 +
+            (height === 'TOP' ? 0.06 : 0) -
+            (gkAbility - 74) * 0.008
+        )
+      );
+    }
     outcome = Math.random() < beatProb ? 'GOAL' : 'SAVED';
   }
 
@@ -6779,6 +7009,9 @@ export function executeInteractivePlayCall(
     const targets = userPlayers
       .filter((p) => p.id !== carrier.id && p.position !== 'GOL')
       .sort((a, b) => {
+        const aOff = isCandidateOffsideNow(prev, oppPlayers, a, prev.targetBallX, isUserHome) ? 1 : 0;
+        const bOff = isCandidateOffsideNow(prev, oppPlayers, b, prev.targetBallX, isUserHome) ? 1 : 0;
+        if (aOff !== bOff) return aOff - bOff;
         const aPos = getLiveCoord(prev, a.id, 500, 300);
         const bPos = getLiveCoord(prev, b.id, 500, 300);
         if (choice === 'SWITCH_WING') {

@@ -47,9 +47,10 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
     setSelectedRound(room.currentRound);
   }, [room.id, room.currentRound]);
 
+  const isOnlineRoom = Boolean(room.isMultiplayerFriendRoom);
   const waitingPreMatch =
     room.auction.finalized &&
-    (room.scheduleMode === 'TRAINING_3MIN' || room.currentRound === 1) &&
+    (room.scheduleMode === 'TRAINING_3MIN' || room.currentRound === 1 || isOnlineRoom) &&
     !room.matchAlertActive &&
     countdownSeconds > 0;
 
@@ -146,43 +147,49 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
           </span>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            disabled={room.status === 'FINISHED'}
-            onClick={() => {
-              onAdvanceRound();
-              const nextR = Math.min(room.totalRounds, room.currentRound + 1);
-              setSelectedRound(nextR);
-              if (filterMode === 'POR_RODADA') setSelectedRound(nextR);
-            }}
-            className={`inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-              room.status === 'FINISHED'
-                ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-            }`}
-          >
-            <FastForward className="w-4 h-4" />
-            Avançar Rodada {room.currentRound}
-          </button>
-          <button
-            type="button"
-            disabled={room.status === 'FINISHED'}
-            onClick={() => {
-              onSimulateToEnd();
-              setSelectedRound(room.totalRounds);
-              setFilterMode('PASSADOS');
-            }}
-            className={`inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-              room.status === 'FINISHED'
-                ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                : 'border border-slate-300 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-slate-800'
-            }`}
-          >
-            <SkipForward className="w-4 h-4 text-emerald-700" />
-            Simular até Fim (G-4)
-          </button>
-        </div>
+        {isOnlineRoom ? (
+          <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+            Sala Online Sincronizada · Ninguém pode pular rodadas — todos jogam no mesmo campeonato e horário.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              disabled={room.status === 'FINISHED'}
+              onClick={() => {
+                onAdvanceRound();
+                const nextR = Math.min(room.totalRounds, room.currentRound + 1);
+                setSelectedRound(nextR);
+                if (filterMode === 'POR_RODADA') setSelectedRound(nextR);
+              }}
+              className={`inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                room.status === 'FINISHED'
+                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              }`}
+            >
+              <FastForward className="w-4 h-4" />
+              Avançar Rodada {room.currentRound}
+            </button>
+            <button
+              type="button"
+              disabled={room.status === 'FINISHED'}
+              onClick={() => {
+                onSimulateToEnd();
+                setSelectedRound(room.totalRounds);
+                setFilterMode('PASSADOS');
+              }}
+              className={`inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                room.status === 'FINISHED'
+                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                  : 'border border-slate-300 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-slate-800'
+              }`}
+            >
+              <SkipForward className="w-4 h-4 text-emerald-700" />
+              Simular até Fim (G-4)
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Filter Tabs + Round Selector Bar */}
@@ -405,21 +412,26 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
                 {!isFinished && !isFutureRound && (
                   <button
                     type="button"
+                    disabled={isOnlineRoom && waitingPreMatch && fix.round === room.currentRound}
                     onClick={() =>
                       onPlayMatch(
                         fix,
-                        waitingPreMatch && fix.round === room.currentRound
+                        !isOnlineRoom && waitingPreMatch && fix.round === room.currentRound
                       )
                     }
                     className={`mt-4 w-full py-2.5 px-4 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
-                      waitingPreMatch && fix.round === room.currentRound
+                      isOnlineRoom && waitingPreMatch && fix.round === room.currentRound
+                        ? 'bg-slate-200 text-slate-600 cursor-not-allowed'
+                        : waitingPreMatch && fix.round === room.currentRound
                         ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
                         : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                     }`}
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
                     {waitingPreMatch && fix.round === room.currentRound
-                      ? isUser
+                      ? isOnlineRoom
+                        ? `Aguardando Horário (${formatTimerSeconds(countdownSeconds)})`
+                        : isUser
                         ? `Pular Espera & Jogar (${formatTimerSeconds(countdownSeconds)})`
                         : `Pular Espera & Assistir (${formatTimerSeconds(countdownSeconds)})`
                       : isUser
